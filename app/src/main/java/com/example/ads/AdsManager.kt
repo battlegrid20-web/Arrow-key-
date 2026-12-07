@@ -186,23 +186,27 @@ class AdsManager(
             isInitializing = true
 
             log("init_start", "Initializing Google Mobile Ads (appId=${config.appId})")
-            runCatching {
-                val requestConfiguration = RequestConfiguration.Builder().build()
-                MobileAds.setRequestConfiguration(requestConfiguration)
-                MobileAds.initialize(ctx) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val requestConfiguration = RequestConfiguration.Builder().build()
+                    MobileAds.setRequestConfiguration(requestConfiguration)
+                    MobileAds.initialize(ctx) {
+                        runOnMain {
+                            isInitializing = false
+                            initialized = true
+                            log("init", "MobileAds ready (appId=${config.appId})")
+                            loadInterstitial()
+                            loadRewardedInterstitial()
+                        }
+                    }
+                }.onFailure { err ->
                     runOnMain {
                         isInitializing = false
-                        initialized = true
-                        log("init", "MobileAds ready (appId=${config.appId})")
-                        loadInterstitial()
-                        loadRewardedInterstitial()
+                        initialized = false
+                        Log.w(TAG, "MobileAds initialization failed: ${err.message}", err)
+                        log("init_error", err.message ?: "Unknown MobileAds init error")
                     }
                 }
-            }.onFailure { err ->
-                isInitializing = false
-                initialized = false
-                Log.w(TAG, "MobileAds initialization failed: ${err.message}", err)
-                log("init_error", err.message ?: "Unknown MobileAds init error")
             }
         }
     }
