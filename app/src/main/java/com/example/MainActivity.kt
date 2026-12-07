@@ -30,7 +30,6 @@ import com.example.core.AppScreen
 import com.example.core.GameViewModel
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsForLanguage
-import com.example.ui.screens.AdDebugDialog
 import com.example.ui.screens.BronzeLeagueScreen
 import com.example.ui.screens.CloudRestoreDialog
 import com.example.ui.screens.ConsentScreen
@@ -44,7 +43,6 @@ import com.example.ui.screens.QuitConfirmDialog
 import com.example.ui.screens.ResultScreen
 import com.example.ui.screens.SettingsDialog
 import com.example.ui.screens.SplashScreen
-import com.example.ui.screens.TestAdOverlayModal
 import com.example.ui.screens.ThemesDialog
 import com.example.ui.theme.ArrowFlowTheme
 
@@ -86,7 +84,6 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
     val gameplay by viewModel.gameplay.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
-    val activeTestAd by viewModel.activeTestAd.collectAsStateWithLifecycle()
     val cloudCandidate by viewModel.cloudCandidateLevel.collectAsStateWithLifecycle()
 
     val strings = stringsForLanguage(saveData.languageCode)
@@ -218,7 +215,6 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         onOpenPrivacy = { viewModel.openModal(ActiveModal.PRIVACY) },
                         onRateUs = { viewModel.showToast("Thank you for playing Arrow Flow!") },
                         onContactUs = { viewModel.showToast("support@arrowflow.example") },
-                        onOpenAdDebug = { viewModel.openModal(ActiveModal.AD_DEBUG) },
                         onDismiss = { viewModel.closeModal() }
                     )
                     ActiveModal.QUIT_CONFIRM -> QuitConfirmDialog(
@@ -245,36 +241,6 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         title = strings.privacyPolicy,
                         body = "Arrow Flow stores your puzzle progress and preferences locally on your device. Ad consent preferences are respected before initializing advertising SDKs.",
                         onDismiss = { viewModel.closeModal() }
-                    )
-                    ActiveModal.AD_DEBUG -> {
-                        val adStatus by viewModel.adsManager.status.collectAsStateWithLifecycle()
-                        AdDebugDialog(
-                            gameId = viewModel.adsManager.config.gameId,
-                            rewardedId = viewModel.adsManager.config.rewardedId,
-                            interstitialId = viewModel.adsManager.config.interstitialId,
-                            bannerId = viewModel.adsManager.config.bannerId,
-                            initialized = adStatus.initialized,
-                            interstitialReady = adStatus.isInterstitialReady,
-                            rewardedReady = adStatus.isRewardedReady,
-                            testModeEnabled = adStatus.testModeEnabled,
-                            childDirected = viewModel.adsManager.config.childDirected,
-                            logs = adStatus.logs,
-                            simulateUnavailable = adStatus.simulateUnavailable,
-                            onToggleTestMode = { viewModel.toggleAdTestMode(it) },
-                            onToggleUnavailable = { viewModel.toggleSimulateAdUnavailable(it) },
-                            onTestInterstitial = { viewModel.testInterstitialNow() },
-                            onTestRewarded = { viewModel.testRewardedNow() },
-                            onReloadAds = { viewModel.reloadAdsNow() },
-                            onDismiss = { viewModel.closeModal() }
-                        )
-                    }
-                }
-
-                activeTestAd?.let { ad ->
-                    TestAdOverlayModal(
-                        ad = ad,
-                        onComplete = { viewModel.dismissTestAd(true) },
-                        onSkip = { viewModel.dismissTestAd(false) }
                     )
                 }
 

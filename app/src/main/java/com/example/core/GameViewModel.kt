@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.ads.ActiveTestAd
 import com.example.ads.AdsManager
 import com.example.ads.IapManager
 import com.example.audio.HapticController
@@ -44,8 +43,7 @@ enum class ActiveModal {
     HINT_OFFER,
     CLOUD_RESTORE,
     TERMS,
-    PRIVACY,
-    AD_DEBUG
+    PRIVACY
 }
 
 data class GameplayUiState(
@@ -111,9 +109,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _activeTestAd = MutableStateFlow<ActiveTestAd?>(null)
-    val activeTestAd: StateFlow<ActiveTestAd?> = _activeTestAd.asStateFlow()
-
     private val _cloudCandidateLevel = MutableStateFlow<Int?>(null)
     val cloudCandidateLevel: StateFlow<Int?> = _cloudCandidateLevel.asStateFlow()
 
@@ -136,10 +131,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun attachActivity(activity: android.app.Activity?) {
         adsManager.attachActivity(activity)
-    }
-
-    fun toggleAdTestMode(enabled: Boolean) {
-        adsManager.setTestMode(enabled)
     }
 
     private fun startBootFlow() {
@@ -245,7 +236,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val state = _gameplay.value ?: break
                 val paused = _screen.value != AppScreen.GAMEPLAY ||
                     _activeModal.value != ActiveModal.NONE ||
-                    _activeTestAd.value != null ||
                     state.isFailed
                 if (!paused) {
                     _gameplay.value = state.copy(elapsedSeconds = state.elapsedSeconds + 1)
@@ -408,7 +398,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
                     showResultOrStreak()
                 }
-                _activeTestAd.value = adsManager.activeTestAd
             } else {
                 showResultOrStreak()
             }
@@ -507,7 +496,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
                 startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
             }
-            _activeTestAd.value = adsManager.activeTestAd
         } else {
             startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
         }
@@ -515,13 +503,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun watchAdToContinueDrops() {
         soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
+        adsManager.showRewardedInterstitial(
             placementLabel = "+${EconomyConfig.DROPS_RESTORED_BY_AD} Drops",
             onRewarded = {
                 justWatchedRewarded = true
                 soundEngine.setAdMuted(false)
                 if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
-                val curr = _gameplay.value ?: return@showRewarded
+                val curr = _gameplay.value ?: return@showRewardedInterstitial
                 _gameplay.value = curr.copy(
                     dropsRemaining = EconomyConfig.DROPS_RESTORED_BY_AD.coerceAtMost(curr.maxDrops),
                     isFailed = false
@@ -533,13 +521,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(currentStrings().adNotAvailable)
             }
         )
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun watchAdForHint() {
         _activeModal.value = ActiveModal.NONE
         soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
+        adsManager.showRewardedInterstitial(
             placementLabel = "+${EconomyConfig.HINTS_GRANTED_BY_AD} Hint",
             onRewarded = {
                 justWatchedRewarded = true
@@ -553,7 +540,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(currentStrings().adNotAvailable)
             }
         )
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun buyHintPackWithCoins() {
@@ -576,7 +562,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val res = _result.value ?: return
         if (res.doubledCoinsClaimed) return
         soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
+        adsManager.showRewardedInterstitial(
             placementLabel = "×2 Coins (+${res.coinsEarned})",
             onRewarded = {
                 justWatchedRewarded = true
@@ -594,14 +580,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(currentStrings().adNotAvailable)
             }
         )
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun claimDailyFreeBonus() {
         val today = currentEpochDay()
         if (_saveData.value.dailyBonusLastClaimedEpochDay == today) return
         soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
+        adsManager.showRewardedInterstitial(
             placementLabel = "+${EconomyConfig.DAILY_FREE_HINTS} Daily Hints",
             onRewarded = {
                 justWatchedRewarded = true
@@ -620,7 +605,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(currentStrings().adNotAvailable)
             }
         )
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun selectOrUnlockThemeWithAd(themeId: String) {
@@ -631,7 +615,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
+        adsManager.showRewardedInterstitial(
             placementLabel = "Unlock Theme",
             onRewarded = {
                 justWatchedRewarded = true
@@ -650,7 +634,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(currentStrings().adNotAvailable)
             }
         )
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun unlockThemeWithCoins(themeId: String) {
@@ -664,11 +647,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 selectedThemeId = themeId
             )
         }
-    }
-
-    fun dismissTestAd(completed: Boolean) {
-        adsManager.dismissTestAd(completed)
-        _activeTestAd.value = adsManager.activeTestAd
     }
 
     fun toggleSound(enabled: Boolean) {
@@ -722,49 +700,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleSimulateAdUnavailable(unavailable: Boolean) {
-        adsManager.simulateUnavailable = unavailable
-        if (!unavailable && _saveData.value.consentAccepted) {
-            adsManager.loadInterstitial()
-            adsManager.loadRewarded()
-        }
-    }
-
-    fun testInterstitialNow() {
-        _activeModal.value = ActiveModal.NONE
-        soundEngine.setAdMuted(true)
-        adsManager.showInterstitial(_saveData.value.adsRemoved) {
-            soundEngine.setAdMuted(false)
-            if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
-        }
-        _activeTestAd.value = adsManager.activeTestAd
-    }
-
-    fun testRewardedNow() {
-        _activeModal.value = ActiveModal.NONE
-        soundEngine.setAdMuted(true)
-        adsManager.showRewarded(
-            placementLabel = "+1 Test Hint",
-            onRewarded = {
-                soundEngine.setAdMuted(false)
-                if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
-                updateSave { it.copy(hintsRemaining = it.hintsRemaining + 1) }
-                showToast("+1 Hint granted from Unity Rewarded Ad!")
-            },
-            onUnavailable = {
-                soundEngine.setAdMuted(false)
-                if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
-                showToast(currentStrings().adNotAvailable)
-            }
-        )
-        _activeTestAd.value = adsManager.activeTestAd
-    }
-
-    fun reloadAdsNow() {
-        adsManager.loadInterstitial()
-        adsManager.loadRewarded()
-    }
-
     fun confirmQuitGameplay() {
         soundEngine.playClick()
         timerJob?.cancel()
@@ -778,7 +713,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppResumed() {
-        if (_saveData.value.consentAccepted && _saveData.value.musicEnabled && _activeTestAd.value == null) {
+        if (_saveData.value.consentAccepted && _saveData.value.musicEnabled) {
             soundEngine.startAmbientMusic()
         }
     }

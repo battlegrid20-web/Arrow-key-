@@ -82,8 +82,7 @@ data class AppStrings(
     val buyHintsCoins: (Int, Int) -> String,
     val dailyChallengeComplete: String,
     val leagueLeaderboard: String,
-    val youLabel: String,
-    val adEventsDebug: String
+    val youLabel: String
 )
 
 val EnglishStrings = AppStrings(
@@ -166,8 +165,7 @@ val EnglishStrings = AppStrings(
     buyHintsCoins = { count, cost -> "+$count Hints ($cost Coins)" },
     dailyChallengeComplete = "Daily Puzzle Solved!",
     leagueLeaderboard = "Weekly Standings",
-    youLabel = "You",
-    adEventsDebug = "Ad Events (Test Mode)"
+    youLabel = "You"
 )
 
 val HindiStrings = AppStrings(
@@ -250,8 +248,7 @@ val HindiStrings = AppStrings(
     buyHintsCoins = { count, cost -> "+$count संकेत ($cost सिक्के)" },
     dailyChallengeComplete = "दैनिक पहेली हल हुई!",
     leagueLeaderboard = "साप्ताहिक रैंकिंग",
-    youLabel = "आप",
-    adEventsDebug = "विज्ञापन लॉग (टेस्ट मोड)"
+    youLabel = "आप"
 )
 
 fun stringsForLanguage(code: String): AppStrings =

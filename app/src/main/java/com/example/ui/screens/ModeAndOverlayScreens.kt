@@ -60,10 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.BuildConfig
-import com.example.ads.ActiveTestAd
-import com.example.ads.AdLogEntry
-import com.example.ads.AdType
 import com.example.core.EconomyConfig
 import com.example.core.SaveData
 import com.example.localization.LocalAppStrings
@@ -78,7 +74,6 @@ import com.example.ui.theme.DividerWarm
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldStar
 import com.example.ui.theme.HardPurple
-import kotlinx.coroutines.delay
 import java.util.Calendar
 
 @Composable
@@ -381,7 +376,6 @@ fun SettingsDialog(
     onOpenPrivacy: () -> Unit,
     onRateUs: () -> Unit,
     onContactUs: () -> Unit,
-    onOpenAdDebug: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -453,12 +447,6 @@ fun SettingsDialog(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onRateUs) { Text(strings.rateUs) }
                     TextButton(onClick = onContactUs) { Text(strings.contactUs) }
-                }
-
-                if (BuildConfig.DEBUG) {
-                    TextButton(onClick = onOpenAdDebug) {
-                        Text(strings.adEventsDebug, color = HardPurple)
-                    }
                 }
 
                 Text(
@@ -576,131 +564,4 @@ fun LegalTextDialog(title: String, body: String, onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(strings.close) }
         }
     )
-}
-
-@Composable
-fun AdDebugDialog(
-    gameId: String,
-    rewardedId: String,
-    interstitialId: String,
-    bannerId: String,
-    initialized: Boolean,
-    interstitialReady: Boolean,
-    rewardedReady: Boolean,
-    testModeEnabled: Boolean,
-    childDirected: Boolean,
-    logs: List<AdLogEntry>,
-    simulateUnavailable: Boolean,
-    onToggleTestMode: (Boolean) -> Unit,
-    onToggleUnavailable: (Boolean) -> Unit,
-    onTestInterstitial: () -> Unit,
-    onTestRewarded: () -> Unit,
-    onReloadAds: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(strings.adEventsDebug, color = ChocolateText) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    "Game ID: $gameId · SDK Init: $initialized · Child-Directed: $childDirected",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ChocolateText
-                )
-                Text(
-                    "Ready -> Interstitial ($interstitialId): $interstitialReady | Rewarded ($rewardedId): $rewardedReady | Banner: $bannerId",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ChocolateMuted
-                )
-                SettingSwitchRow("Unity Ads Test Mode", testModeEnabled, onToggleTestMode)
-                SettingSwitchRow("Simulate Ad Unavailable", simulateUnavailable, onToggleUnavailable)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onTestInterstitial, modifier = Modifier.weight(1f)) {
-                        Text("Interstitial", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                    OutlinedButton(onClick = onTestRewarded, modifier = Modifier.weight(1f)) {
-                        Text("Rewarded", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                    OutlinedButton(onClick = onReloadAds, modifier = Modifier.weight(1f)) {
-                        Text("Reload", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                }
-                HorizontalDivider()
-                logs.take(8).forEach { entry ->
-                    Text("${entry.event.uppercase()}: ${entry.detail}", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(strings.close) }
-        }
-    )
-}
-
-@Composable
-fun TestAdOverlayModal(
-    ad: ActiveTestAd,
-    onComplete: () -> Unit,
-    onSkip: () -> Unit
-) {
-    var secondsLeft by remember(ad) { mutableIntStateOf(if (ad.type == AdType.REWARDED) 3 else 2) }
-    LaunchedEffect(ad) {
-        while (secondsLeft > 0) {
-            delay(1000L)
-            secondsLeft--
-        }
-    }
-
-    Dialog(onDismissRequest = {}) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF231F1D),
-            shadowElevation = 12.dp,
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(ad.title, style = MaterialTheme.typography.titleLarge, color = Color.White, textAlign = TextAlign.Center)
-                Text("Placement: ${ad.placementId}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f))
-                if (ad.rewardLabel.isNotBlank()) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = GoldStar.copy(alpha = 0.2f)) {
-                        Text(
-                            text = "Reward: ${ad.rewardLabel}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = GoldStar,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-                LinearProgressIndicator(
-                    progress = { if (secondsLeft == 0) 1f else (1f - secondsLeft / 3f).coerceIn(0.1f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = GoldStar
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (ad.type == AdType.REWARDED) {
-                        OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) {
-                            Text("Skip", color = Color.White)
-                        }
-                    }
-                    Button(
-                        onClick = onComplete,
-                        enabled = secondsLeft == 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                        modifier = Modifier.weight(1f).testTag("test_ad_complete_button")
-                    ) {
-                        Text(if (secondsLeft > 0) "Wait ${secondsLeft}s" else "Continue")
-                    }
-                }
-            }
-        }
-    }
 }

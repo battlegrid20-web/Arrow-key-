@@ -6,14 +6,16 @@ import android.content.ContextWrapper
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.example.BuildConfig
-import com.unity3d.ads.IUnityAdsInitializationListener
-import com.unity3d.ads.IUnityAdsLoadListener
-import com.unity3d.ads.IUnityAdsShowListener
-import com.unity3d.ads.UnityAds
-import com.unity3d.ads.UnityAdsLoadOptions
-import com.unity3d.ads.UnityAdsShowOptions
-import com.unity3d.ads.metadata.MetaData
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.RequestConfiguration
+import com.google.android.gms.ads.interstitial.InterstitialAd
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,28 +27,19 @@ import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 /**
- * Unity Ads configuration for Arrow Flow.
- *
- * Confirm exact full IDs for Rewarded and Interstitial from Unity Dashboard -> Placements
- * if any placement name differs from BP_Rewarded_Android / BP_Interstitial_Android.
+ * Google Mobile Ads (AdMob) configuration for Arrow Flow.
  */
 data class AdsConfig(
-    val gameId: String = "800492935",
+    val appId: String = "ca-app-pub-9273232147125452~1938855780",
+    val bannerUnitId: String = "ca-app-pub-9273232147125452/4784510973",
+    val interstitialUnitId: String = "ca-app-pub-9273232147125452/1827175142",
+    val rewardedInterstitialUnitId: String = "ca-app-pub-9273232147125452/4401367596",
     val testMode: Boolean = false,
-    val childDirected: Boolean = true,
-    val interstitialId: String = "BP_Interstitial_Android",
-    val rewardedId: String = "BP_Rewarded_Android",
-    val bannerId: String = "BP_Banner_Android",
-    val fallbackInterstitialId: String = "Interstitial_Android",
-    val fallbackRewardedId: String = "Rewarded_Android",
-    val fallbackBannerId: String = "Banner_Android",
     val minLevelForInterstitial: Int = 4,
     val interstitialEveryNLevels: Int = 3,
     val interstitialCooldownSeconds: Int = 90,
     val retryInterstitialEveryNFails: Int = 2
 )
-
-enum class AdType { INTERSTITIAL, REWARDED, BANNER }
 
 data class AdLogEntry(
     val timestampMs: Long,
@@ -59,52 +52,19 @@ data class AdsStatus(
     val isInterstitialReady: Boolean = false,
     val isRewardedReady: Boolean = false,
     val testModeEnabled: Boolean = false,
-    val simulateUnavailable: Boolean = false,
     val logs: List<AdLogEntry> = emptyList()
-)
-
-object ConsentBridge {
-    var gdprConsent: Boolean = false
-        private set
-    var privacyConsent: Boolean = false
-        private set
-    var childDirected: Boolean = true
-        private set
-
-    fun applyConsent(accepted: Boolean, childDirectedMode: Boolean, context: Context? = null) {
-        gdprConsent = accepted
-        privacyConsent = accepted
-        childDirected = childDirectedMode
-
-        if (context == null) return
-        runCatching {
-            val gdprMeta = MetaData(context.applicationContext)
-            gdprMeta["gdpr.consent"] = accepted
-            gdprMeta.commit()
-
-            val privacyMeta = MetaData(context.applicationContext)
-            privacyMeta["privacy.consent"] = accepted
-            privacyMeta["privacy.useroveragelimit"] = !childDirectedMode
-            privacyMeta["user.nonbehavioral"] = childDirectedMode
-            privacyMeta.commit()
-        }.onFailure {
-            Log.w("ConsentBridge", "MetaData commit skipped: ${it.message}")
-        }
-    }
-}
-
-data class ActiveTestAd(
-    val type: AdType,
-    val placementId: String,
-    val title: String,
-    val rewardLabel: String,
-    val onCompleted: () -> Unit,
-    val onSkippedOrFailed: () -> Unit
 )
 
 class AdsManager(
     initialConfig: AdsConfig = AdsConfig()
 ) {
+    companion object {
+        private const val TAG = "AdsManager"
+        private const val TEST_BANNER_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
+        private const val TEST_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
+        private const val TEST_REWARDED_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/5354046379"
+    }
+
     var config: AdsConfig = initialConfig
         private set
 
@@ -117,11 +77,6 @@ class AdsManager(
         private set
     var isRewardedReady: Boolean = false
         private set
-    var simulateUnavailable: Boolean = false
-        set(value) {
-            field = value
-            publishStatus()
-        }
 
     private val _status = MutableStateFlow(
         AdsStatus(testModeEnabled = initialConfig.testMode)
@@ -131,23 +86,29 @@ class AdsManager(
     private var activityRef: WeakReference<Activity>? = null
     private var appContext: Context? = null
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
-    private var initRetryAttempt = 0
+
+    private var isInitializing = false
+    private var interstitialAd: InterstitialAd? = null
+    private var rewardedInterstitialAd: RewardedInterstitialAd? = null
+    private var isLoadingInterstitial = false
+    private var isLoadingRewarded = false
+    private var interstitialLoadRetries = 0
+    private var rewardedLoadRetries = 0
 
     private var lastInterstitialShownAtMs: Long = 0L
     private var completedLevelsSinceAd: Int = 0
     private var failRetriesCount: Int = 0
 
-    private var activeInterstitialPlacementId: String = initialConfig.interstitialId
-    private var activeRewardedPlacementId: String = initialConfig.rewardedId
-    private var interstitialFallbackTried = false
-    private var rewardedFallbackTried = false
-    private var interstitialLoadRetries = 0
-    private var rewardedLoadRetries = 0
-
     val logs = mutableListOf<AdLogEntry>()
 
-    var activeTestAd: ActiveTestAd? = null
-        private set
+    fun activeBannerUnitId(): String =
+        if (testModeEnabled) TEST_BANNER_UNIT_ID else config.bannerUnitId
+
+    fun activeInterstitialUnitId(): String =
+        if (testModeEnabled) TEST_INTERSTITIAL_UNIT_ID else config.interstitialUnitId
+
+    fun activeRewardedInterstitialUnitId(): String =
+        if (testModeEnabled) TEST_REWARDED_INTERSTITIAL_UNIT_ID else config.rewardedInterstitialUnitId
 
     private fun runOnMain(block: () -> Unit) {
         if (appContext == null) {
@@ -168,7 +129,6 @@ class AdsManager(
             isInterstitialReady = isInterstitialReady,
             isRewardedReady = isRewardedReady,
             testModeEnabled = testModeEnabled,
-            simulateUnavailable = simulateUnavailable,
             logs = logs.toList()
         )
     }
@@ -182,19 +142,19 @@ class AdsManager(
 
     fun currentActivity(): Activity? = activityRef?.get()
 
-    fun setTestMode(enabled: Boolean, reinitialize: Boolean = true) {
+    fun setTestMode(enabled: Boolean) {
         testModeEnabled = enabled
         config = config.copy(testMode = enabled)
-        log("config", "Test mode set to $enabled")
-        val ctx = appContext
-        if (reinitialize && ctx != null && ConsentBridge.gdprConsent) {
-            initialized = false
-            isInterstitialReady = false
-            isRewardedReady = false
-            publishStatus()
-            initialize(consentAccepted = true, context = ctx)
-        } else {
-            publishStatus()
+        interstitialAd = null
+        rewardedInterstitialAd = null
+        isInterstitialReady = false
+        isRewardedReady = false
+        interstitialLoadRetries = 0
+        rewardedLoadRetries = 0
+        log("config", "AdMob test ad units ${if (enabled) "enabled" else "disabled"}")
+        if (initialized) {
+            loadInterstitial()
+            loadRewardedInterstitial()
         }
     }
 
@@ -208,187 +168,166 @@ class AdsManager(
         }
 
         val ctx = appContext
-        ConsentBridge.applyConsent(consentAccepted, config.childDirected, ctx)
-
         if (ctx == null) {
             initialized = true
-            isInterstitialReady = !simulateUnavailable
-            isRewardedReady = !simulateUnavailable
-            log("init", "Initialized in JVM test mode (gameId=${config.gameId}, childDirected=${config.childDirected})")
+            isInterstitialReady = true
+            isRewardedReady = true
+            log("init", "Initialized in JVM test mode (appId=${config.appId})")
             return
         }
 
-        if (UnityAds.isInitialized) {
-            initialized = true
-            log("init", "UnityAds already initialized (gameId=${config.gameId})")
-            loadInterstitial()
-            loadRewarded()
-            return
-        }
+        runOnMain {
+            if (initialized) {
+                loadInterstitial()
+                loadRewardedInterstitial()
+                return@runOnMain
+            }
+            if (isInitializing) return@runOnMain
+            isInitializing = true
 
-        log("init_start", "Initializing UnityAds gameId=${config.gameId}, testMode=$testModeEnabled, childDirected=${config.childDirected}")
-        runCatching {
-            UnityAds.initialize(
-                ctx,
-                config.gameId,
-                testModeEnabled,
-                object : IUnityAdsInitializationListener {
-                    override fun onInitializationComplete() {
-                        runOnMain {
-                            initialized = true
-                            initRetryAttempt = 0
-                            log("init", "UnityAds ready (gameId=${config.gameId}, testMode=$testModeEnabled)")
-                            loadInterstitial()
-                            loadRewarded()
-                        }
-                    }
-
-                    override fun onInitializationFailed(
-                        error: UnityAds.UnityAdsInitializationError?,
-                        message: String?
-                    ) {
-                        runOnMain {
-                            initialized = false
-                            log("init_fail", "${error?.name}: $message")
-                            scheduleInitRetry()
-                        }
+            log("init_start", "Initializing Google Mobile Ads (appId=${config.appId})")
+            runCatching {
+                val requestConfiguration = RequestConfiguration.Builder().build()
+                MobileAds.setRequestConfiguration(requestConfiguration)
+                MobileAds.initialize(ctx) {
+                    runOnMain {
+                        isInitializing = false
+                        initialized = true
+                        log("init", "MobileAds ready (appId=${config.appId})")
+                        loadInterstitial()
+                        loadRewardedInterstitial()
                     }
                 }
-            )
-        }.onFailure { err ->
-            log("init_error", err.message ?: "Unknown init error")
-            scheduleInitRetry()
-        }
-    }
-
-    private fun scheduleInitRetry() {
-        val ctx = appContext ?: return
-        if (!ConsentBridge.gdprConsent || initRetryAttempt >= 4) return
-        val delayMs = (2000L shl initRetryAttempt).coerceAtMost(30_000L)
-        initRetryAttempt++
-        scope.launch {
-            delay(delayMs)
-            if (!initialized && ConsentBridge.gdprConsent) {
-                initialize(consentAccepted = true, context = ctx)
+            }.onFailure { err ->
+                isInitializing = false
+                initialized = false
+                Log.w(TAG, "MobileAds initialization failed: ${err.message}", err)
+                log("init_error", err.message ?: "Unknown MobileAds init error")
             }
         }
     }
 
     fun loadInterstitial() {
-        if (!initialized || simulateUnavailable) {
+        if (!initialized) {
+            interstitialAd = null
             isInterstitialReady = false
             publishStatus()
             return
         }
-        if (appContext == null) {
+        val ctx = appContext
+        if (ctx == null) {
             isInterstitialReady = true
             publishStatus()
             return
         }
-        val targetPlacement = activeInterstitialPlacementId
-        runCatching {
-            UnityAds.load(targetPlacement, UnityAdsLoadOptions(), object : IUnityAdsLoadListener {
-                override fun onUnityAdsAdLoaded(placementId: String) {
-                    runOnMain {
-                        isInterstitialReady = true
-                        interstitialLoadRetries = 0
-                        log("load", "Interstitial loaded: $placementId")
-                    }
-                }
 
-                override fun onUnityAdsFailedToLoad(
-                    placementId: String,
-                    error: UnityAds.UnityAdsLoadError,
-                    message: String
-                ) {
-                    runOnMain {
-                        isInterstitialReady = false
-                        val isBiddingErr = error == UnityAds.UnityAdsLoadError.INVALID_ARGUMENT ||
-                            message.contains("adMarkup", ignoreCase = true) ||
-                            message.contains("objectId", ignoreCase = true) ||
-                            message.contains("bidding", ignoreCase = true)
-                        if (isBiddingErr && !interstitialFallbackTried &&
-                            targetPlacement != config.fallbackInterstitialId
-                        ) {
-                            interstitialFallbackTried = true
-                            activeInterstitialPlacementId = config.fallbackInterstitialId
-                            log("load_fallback", "$placementId failed ($message); falling back to ${config.fallbackInterstitialId}")
-                            loadInterstitial()
-                        } else {
-                            log("load_fail", "$placementId: ${error.name} - $message")
-                            if (!isBiddingErr && interstitialLoadRetries < 3) {
-                                interstitialLoadRetries++
-                                scope.launch {
-                                    delay(10_000L * interstitialLoadRetries)
-                                    loadInterstitial()
+        runOnMain {
+            if (isLoadingInterstitial || interstitialAd != null) return@runOnMain
+            isLoadingInterstitial = true
+            val unitId = activeInterstitialUnitId()
+            runCatching {
+                InterstitialAd.load(
+                    ctx,
+                    unitId,
+                    AdRequest.Builder().build(),
+                    object : InterstitialAdLoadCallback() {
+                        override fun onAdLoaded(ad: InterstitialAd) {
+                            runOnMain {
+                                isLoadingInterstitial = false
+                                interstitialAd = ad
+                                isInterstitialReady = true
+                                interstitialLoadRetries = 0
+                                log("load", "Interstitial loaded ($unitId)")
+                            }
+                        }
+
+                        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                            runOnMain {
+                                isLoadingInterstitial = false
+                                interstitialAd = null
+                                isInterstitialReady = false
+                                log("load_fail", "Interstitial ($unitId, code=${loadAdError.code}): ${loadAdError.message}")
+                                if (interstitialLoadRetries < 3) {
+                                    interstitialLoadRetries++
+                                    val retryDelay = 15_000L * interstitialLoadRetries
+                                    scope.launch {
+                                        delay(retryDelay)
+                                        loadInterstitial()
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            })
-        }.onFailure {
-            isInterstitialReady = false
-            log("load_fail", "$targetPlacement: ${it.message}")
+                )
+            }.onFailure { err ->
+                isLoadingInterstitial = false
+                interstitialAd = null
+                isInterstitialReady = false
+                Log.w(TAG, "InterstitialAd.load threw: ${err.message}", err)
+                log("load_fail", "Interstitial exception: ${err.message}")
+            }
         }
     }
 
-    fun loadRewarded() {
-        if (!initialized || simulateUnavailable) {
+    fun loadRewardedInterstitial() {
+        if (!initialized) {
+            rewardedInterstitialAd = null
             isRewardedReady = false
             publishStatus()
             return
         }
-        if (appContext == null) {
+        val ctx = appContext
+        if (ctx == null) {
             isRewardedReady = true
             publishStatus()
             return
         }
-        val targetPlacement = activeRewardedPlacementId
-        runCatching {
-            UnityAds.load(targetPlacement, UnityAdsLoadOptions(), object : IUnityAdsLoadListener {
-                override fun onUnityAdsAdLoaded(placementId: String) {
-                    runOnMain {
-                        isRewardedReady = true
-                        rewardedLoadRetries = 0
-                        log("load", "Rewarded loaded: $placementId")
-                    }
-                }
 
-                override fun onUnityAdsFailedToLoad(
-                    placementId: String,
-                    error: UnityAds.UnityAdsLoadError,
-                    message: String
-                ) {
-                    runOnMain {
-                        isRewardedReady = false
-                        val isBiddingErr = error == UnityAds.UnityAdsLoadError.INVALID_ARGUMENT ||
-                            message.contains("adMarkup", ignoreCase = true) ||
-                            message.contains("objectId", ignoreCase = true) ||
-                            message.contains("bidding", ignoreCase = true)
-                        if (isBiddingErr && !rewardedFallbackTried &&
-                            targetPlacement != config.fallbackRewardedId
-                        ) {
-                            rewardedFallbackTried = true
-                            activeRewardedPlacementId = config.fallbackRewardedId
-                            log("load_fallback", "$placementId failed ($message); falling back to ${config.fallbackRewardedId}")
-                            loadRewarded()
-                        } else {
-                            log("load_fail", "$placementId: ${error.name} - $message")
-                            if (!isBiddingErr && rewardedLoadRetries < 3) {
-                                rewardedLoadRetries++
-                                scope.launch {
-                                    delay(10_000L * rewardedLoadRetries)
-                                    loadRewarded()
+        runOnMain {
+            if (isLoadingRewarded || rewardedInterstitialAd != null) return@runOnMain
+            isLoadingRewarded = true
+            val unitId = activeRewardedInterstitialUnitId()
+            runCatching {
+                RewardedInterstitialAd.load(
+                    ctx,
+                    unitId,
+                    AdRequest.Builder().build(),
+                    object : RewardedInterstitialAdLoadCallback() {
+                        override fun onAdLoaded(ad: RewardedInterstitialAd) {
+                            runOnMain {
+                                isLoadingRewarded = false
+                                rewardedInterstitialAd = ad
+                                isRewardedReady = true
+                                rewardedLoadRetries = 0
+                                log("load", "RewardedInterstitial loaded ($unitId)")
+                            }
+                        }
+
+                        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                            runOnMain {
+                                isLoadingRewarded = false
+                                rewardedInterstitialAd = null
+                                isRewardedReady = false
+                                log("load_fail", "RewardedInterstitial ($unitId, code=${loadAdError.code}): ${loadAdError.message}")
+                                if (rewardedLoadRetries < 3) {
+                                    rewardedLoadRetries++
+                                    val retryDelay = 15_000L * rewardedLoadRetries
+                                    scope.launch {
+                                        delay(retryDelay)
+                                        loadRewardedInterstitial()
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            })
-        }.onFailure {
-            isRewardedReady = false
-            log("load_fail", "$targetPlacement: ${it.message}")
+                )
+            }.onFailure { err ->
+                isLoadingRewarded = false
+                rewardedInterstitialAd = null
+                isRewardedReady = false
+                Log.w(TAG, "RewardedInterstitialAd.load threw: ${err.message}", err)
+                log("load_fail", "RewardedInterstitial exception: ${err.message}")
+            }
         }
     }
 
@@ -420,188 +359,150 @@ class AdsManager(
     }
 
     fun showInterstitial(adsRemoved: Boolean, onClosed: () -> Unit) {
-        if (adsRemoved || !initialized || simulateUnavailable) {
+        var closedCalled = false
+        fun finishOnce() {
+            if (!closedCalled) {
+                closedCalled = true
+                onClosed()
+            }
+        }
+
+        if (adsRemoved || !initialized) {
             log("skip", "Interstitial skipped (adsRemoved=$adsRemoved, init=$initialized)")
-            onClosed()
+            finishOnce()
             return
         }
 
         val activity = currentActivity()
-        if (activity != null && !activity.isFinishing && !activity.isDestroyed && isInterstitialReady) {
+        val ad = interstitialAd
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed && ad != null) {
+            interstitialAd = null
             isInterstitialReady = false
             lastInterstitialShownAtMs = System.currentTimeMillis()
             completedLevelsSinceAd = 0
-            val showPlacement = activeInterstitialPlacementId
-            log("show", showPlacement)
+            val unitId = activeInterstitialUnitId()
+            log("show", "Interstitial ($unitId)")
+
             runCatching {
-                UnityAds.show(
-                    activity,
-                    showPlacement,
-                    UnityAdsShowOptions(),
-                    object : IUnityAdsShowListener {
-                        override fun onUnityAdsShowFailure(
-                            placementId: String,
-                            error: UnityAds.UnityAdsShowError,
-                            message: String
-                        ) {
-                            runOnMain {
-                                log("show_fail", "$placementId: ${error.name} - $message")
-                                loadInterstitial()
-                                onClosed()
-                            }
-                        }
+                ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                    override fun onAdShowedFullScreenContent() {
+                        runOnMain { log("show_start", "Interstitial ($unitId)") }
+                    }
 
-                        override fun onUnityAdsShowStart(placementId: String) {
-                            runOnMain { log("show_start", placementId) }
-                        }
+                    override fun onAdClicked() {
+                        runOnMain { log("click", "Interstitial ($unitId)") }
+                    }
 
-                        override fun onUnityAdsShowClick(placementId: String) {
-                            runOnMain { log("click", placementId) }
-                        }
-
-                        override fun onUnityAdsShowComplete(
-                            placementId: String,
-                            state: UnityAds.UnityAdsShowCompletionState
-                        ) {
-                            runOnMain {
-                                log("complete", "$placementId (${state.name})")
-                                loadInterstitial()
-                                onClosed()
-                            }
+                    override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                        runOnMain {
+                            log("show_fail", "Interstitial ($unitId, code=${adError.code}): ${adError.message}")
+                            loadInterstitial()
+                            finishOnce()
                         }
                     }
-                )
-            }.onFailure {
-                log("show_error", it.message ?: "Interstitial show failed")
-                loadInterstitial()
-                onClosed()
-            }
-            return
-        }
 
-        if (testModeEnabled && appContext != null && !simulateUnavailable) {
-            lastInterstitialShownAtMs = System.currentTimeMillis()
-            completedLevelsSinceAd = 0
-            activeTestAd = ActiveTestAd(
-                type = AdType.INTERSTITIAL,
-                placementId = config.interstitialId,
-                title = "Unity Ads Test Preview — Interstitial",
-                rewardLabel = "",
-                onCompleted = {
-                    activeTestAd = null
-                    log("complete_fallback", config.interstitialId)
-                    loadInterstitial()
-                    onClosed()
-                },
-                onSkippedOrFailed = {
-                    activeTestAd = null
-                    loadInterstitial()
-                    onClosed()
+                    override fun onAdDismissedFullScreenContent() {
+                        runOnMain {
+                            log("complete", "Interstitial dismissed ($unitId)")
+                            loadInterstitial()
+                            finishOnce()
+                        }
+                    }
                 }
-            )
+                ad.show(activity)
+            }.onFailure { err ->
+                Log.w(TAG, "Interstitial show failed: ${err.message}", err)
+                log("show_error", err.message ?: "Interstitial show failed")
+                loadInterstitial()
+                finishOnce()
+            }
         } else {
-            log("not_ready", "Interstitial not ready (${config.interstitialId})")
+            log("not_ready", "Interstitial not ready")
             loadInterstitial()
-            onClosed()
+            finishOnce()
         }
     }
 
-    fun showRewarded(
+    fun showRewardedInterstitial(
         placementLabel: String,
         onRewarded: () -> Unit,
         onUnavailable: () -> Unit
     ) {
-        if (!initialized || simulateUnavailable) {
-            log("fail", "Rewarded unavailable ($placementLabel)")
-            onUnavailable()
-            loadRewarded()
+        var finished = false
+        fun finishReward() {
+            if (!finished) {
+                finished = true
+                onRewarded()
+            }
+        }
+        fun finishUnavailable() {
+            if (!finished) {
+                finished = true
+                onUnavailable()
+            }
+        }
+
+        if (!initialized) {
+            log("fail", "RewardedInterstitial unavailable ($placementLabel)")
+            finishUnavailable()
             return
         }
 
         val activity = currentActivity()
-        if (activity != null && !activity.isFinishing && !activity.isDestroyed && isRewardedReady) {
+        val ad = rewardedInterstitialAd
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed && ad != null) {
+            rewardedInterstitialAd = null
             isRewardedReady = false
-            val showPlacement = activeRewardedPlacementId
-            log("show", "$showPlacement ($placementLabel)")
+            val unitId = activeRewardedInterstitialUnitId()
+            var rewardEarned = false
+            log("show", "RewardedInterstitial ($unitId) · $placementLabel")
+
             runCatching {
-                UnityAds.show(
-                    activity,
-                    showPlacement,
-                    UnityAdsShowOptions(),
-                    object : IUnityAdsShowListener {
-                        override fun onUnityAdsShowFailure(
-                            placementId: String,
-                            error: UnityAds.UnityAdsShowError,
-                            message: String
-                        ) {
-                            runOnMain {
-                                log("show_fail", "$placementId: ${error.name} - $message")
-                                loadRewarded()
-                                onUnavailable()
-                            }
-                        }
+                ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+                    override fun onAdShowedFullScreenContent() {
+                        runOnMain { log("show_start", "RewardedInterstitial ($unitId)") }
+                    }
 
-                        override fun onUnityAdsShowStart(placementId: String) {
-                            runOnMain { log("show_start", placementId) }
-                        }
+                    override fun onAdClicked() {
+                        runOnMain { log("click", "RewardedInterstitial ($unitId)") }
+                    }
 
-                        override fun onUnityAdsShowClick(placementId: String) {
-                            runOnMain { log("click", placementId) }
+                    override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                        runOnMain {
+                            log("show_fail", "RewardedInterstitial ($unitId, code=${adError.code}): ${adError.message}")
+                            loadRewardedInterstitial()
+                            finishUnavailable()
                         }
+                    }
 
-                        override fun onUnityAdsShowComplete(
-                            placementId: String,
-                            state: UnityAds.UnityAdsShowCompletionState
-                        ) {
-                            runOnMain {
-                                log("complete", "$placementId (${state.name})")
-                                loadRewarded()
-                                if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
-                                    onRewarded()
-                                } else {
-                                    onUnavailable()
-                                }
+                    override fun onAdDismissedFullScreenContent() {
+                        runOnMain {
+                            log("complete", "RewardedInterstitial dismissed (rewardEarned=$rewardEarned)")
+                            loadRewardedInterstitial()
+                            if (rewardEarned) {
+                                finishReward()
+                            } else {
+                                finishUnavailable()
                             }
                         }
                     }
-                )
-            }.onFailure {
-                log("show_error", it.message ?: "Rewarded show failed")
-                loadRewarded()
-                onUnavailable()
-            }
-            return
-        }
-
-        if (testModeEnabled && !simulateUnavailable) {
-            activeTestAd = ActiveTestAd(
-                type = AdType.REWARDED,
-                placementId = config.rewardedId,
-                title = "Unity Ads Test Preview — Rewarded",
-                rewardLabel = placementLabel,
-                onCompleted = {
-                    activeTestAd = null
-                    log("complete_fallback", "${config.rewardedId} ($placementLabel)")
-                    loadRewarded()
-                    onRewarded()
-                },
-                onSkippedOrFailed = {
-                    activeTestAd = null
-                    log("fail", "Rewarded skipped ($placementLabel)")
-                    loadRewarded()
-                    onUnavailable()
                 }
-            )
-        } else {
-            log("not_ready", "Rewarded not ready (${config.rewardedId})")
-            loadRewarded()
-            onUnavailable()
-        }
-    }
 
-    fun dismissTestAd(completed: Boolean) {
-        val current = activeTestAd ?: return
-        if (completed) current.onCompleted() else current.onSkippedOrFailed()
+                ad.show(activity) { rewardItem ->
+                    rewardEarned = true
+                    log("reward", "Earned ${rewardItem.amount} ${rewardItem.type} ($placementLabel)")
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "RewardedInterstitial show failed: ${err.message}", err)
+                log("show_error", err.message ?: "RewardedInterstitial show failed")
+                loadRewardedInterstitial()
+                finishUnavailable()
+            }
+        } else {
+            log("not_ready", "RewardedInterstitial not ready ($placementLabel)")
+            loadRewardedInterstitial()
+            finishUnavailable()
+        }
     }
 
     fun logBannerEvent(event: String, detail: String) {

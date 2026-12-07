@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,15 +83,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ads.AdsManager
 import com.example.ads.findActivity
 import com.example.core.SaveData
-import com.unity3d.services.banners.BannerErrorInfo
-import com.unity3d.services.banners.BannerView
-import com.unity3d.services.banners.UnityBannerSize
 import com.example.localization.LocalAppStrings
+import com.google.android.gms.ads.AdListener
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.LoadAdError
 import com.example.ui.theme.CaramelDark
 import com.example.ui.theme.CaramelPrimary
 import com.example.ui.theme.CaramelSoft
@@ -692,47 +698,41 @@ fun BannerAdSlot(
     }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val adsStatus = adsManager?.status?.collectAsStateWithLifecycle()?.value
-    val isReadyToLoad = adsStatus?.initialized == true && !adsStatus.simulateUnavailable
-    var bannerLoaded by remember { mutableStateOf(false) }
-    var activeBannerPlacement by remember(adsManager?.config?.bannerId) {
-        mutableStateOf(adsManager?.config?.bannerId ?: "BP_Banner_Android")
-    }
+    val isReadyToLoad = adsStatus?.initialized == true
+    val bannerUnitId = adsManager?.activeBannerUnitId() ?: "ca-app-pub-9273232147125452/4784510973"
+    var bannerLoaded by remember(bannerUnitId, isReadyToLoad) { mutableStateOf(false) }
 
-    val bannerView = remember(activity, isReadyToLoad, activeBannerPlacement) {
+    val adView = remember(activity, isReadyToLoad, bannerUnitId) {
         if (activity != null && !activity.isFinishing && !activity.isDestroyed && adsManager != null && isReadyToLoad) {
             runCatching {
-                BannerView(activity, activeBannerPlacement, UnityBannerSize(320, 50)).apply {
-                    listener = object : BannerView.IListener {
-                        override fun onBannerLoaded(bannerAdView: BannerView?) {
+                AdView(activity).apply {
+                    setAdSize(AdSize.BANNER)
+                    adUnitId = bannerUnitId
+                    adListener = object : AdListener() {
+                        override fun onAdLoaded() {
                             bannerLoaded = true
-                            adsManager.logBannerEvent("banner_load", activeBannerPlacement)
+                            adsManager.logBannerEvent("banner_load", bannerUnitId)
                         }
 
-                        override fun onBannerShown(bannerAdView: BannerView?) {
-                            adsManager.logBannerEvent("banner_show", activeBannerPlacement)
+                        override fun onAdOpened() {
+                            adsManager.logBannerEvent("banner_open", bannerUnitId)
                         }
 
-                        override fun onBannerClick(bannerAdView: BannerView?) {
-                            adsManager.logBannerEvent("banner_click", activeBannerPlacement)
+                        override fun onAdClicked() {
+                            adsManager.logBannerEvent("banner_click", bannerUnitId)
                         }
 
-                        override fun onBannerFailedToLoad(bannerAdView: BannerView?, errorInfo: BannerErrorInfo?) {
+                        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
                             bannerLoaded = false
-                            val msg = errorInfo?.errorMessage.orEmpty()
-                            adsManager.logBannerEvent("banner_fail", "$activeBannerPlacement: $msg")
-                            val isBiddingErr = msg.contains("adMarkup", ignoreCase = true) ||
-                                msg.contains("objectId", ignoreCase = true) ||
-                                msg.contains("bidding", ignoreCase = true) ||
-                                msg.contains("invalid", ignoreCase = true)
-                            if (isBiddingErr && activeBannerPlacement != adsManager.config.fallbackBannerId) {
-                                activeBannerPlacement = adsManager.config.fallbackBannerId
-                            }
+                            adsManager.logBannerEvent(
+                                "banner_fail",
+                                "$bannerUnitId (code=${loadAdError.code}): ${loadAdError.message}"
+                            )
                         }
-
-                        override fun onBannerLeftApplication(bannerAdView: BannerView?) = Unit
                     }
-                    load()
+                    loadAd(AdRequest.Builder().build())
                 }
             }.onFailure {
                 adsManager.logBannerEvent("banner_error", "${it.message}")
@@ -740,9 +740,18 @@ fun BannerAdSlot(
         } else null
     }
 
-    DisposableEffect(bannerView) {
+    DisposableEffect(lifecycleOwner, adView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> runCatching { adView?.resume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { adView?.pause() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            runCatching { bannerView?.destroy() }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { adView?.destroy() }
         }
     }
 
@@ -757,17 +766,19 @@ fun BannerAdSlot(
         Box(contentAlignment = Alignment.Center) {
             if (!bannerLoaded) {
                 Text(
-                    text = "Unity Ads Banner · ${adsManager?.config?.bannerId ?: "BP_Banner_Android"}",
+                    text = "Arrow Flow",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ChocolateMuted,
+                    color = ChocolateMuted.copy(alpha = 0.55f),
                     fontSize = 11.sp
                 )
             }
-            if (bannerView != null) {
-                AndroidView(
-                    factory = { bannerView },
-                    modifier = Modifier.width(320.dp).height(50.dp)
-                )
+            if (adView != null) {
+                key(adView) {
+                    AndroidView(
+                        factory = { adView },
+                        modifier = Modifier.width(320.dp).height(50.dp)
+                    )
+                }
             }
         }
     }
