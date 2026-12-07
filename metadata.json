@@ -1,0 +1,6 @@
+{
+  "name": "Arrow Flow",
+  "description": "Tap arrow paths to clear minimalist silhouette puzzles in a warm, calming brain teaser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

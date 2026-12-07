@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Arrow Flow</string>
+    <string name="splash_quote">रोज़ 30 मिनट खेलें, आपको बेहतर और गहरी नींद आएगी।</string>
+    <string name="splash_attribution">Arrow Flow</string>
+    <string name="splash_syncing">सिंक हो रहा है… कृपया प्रतीक्षा करें।</string>
+    <string name="consent_title">Arrow Flow में आपका स्वागत है!</string>
+    <string name="consent_body">कृपया हमारी सेवा की शर्तें और गोपनीयता नीति पढ़ें और स्वीकार करें।</string>
+    <string name="consent_accept">स्वीकार करें</string>
+    <string name="play_label">खेलें</string>
+    <string name="level_format">स्तर %d</string>
+    <string name="hard_label">कठिन</string>
+    <string name="normal_label">सामान्य</string>
+</resources>

@@ -1,0 +1,501 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.GridOff
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PanToolAlt
+import androidx.compose.material.icons.filled.Pinch
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.ads.AdsManager
+import com.example.board.ArrowPath
+import com.example.core.GameplayUiState
+import com.example.core.SaveData
+import com.example.localization.LocalAppStrings
+import com.example.ui.board.BoardCanvas
+import com.example.ui.board.ExitingPathAnim
+import com.example.ui.theme.BoardThemes
+import com.example.ui.theme.CaramelPrimary
+import com.example.ui.theme.ChocolateMuted
+import com.example.ui.theme.ChocolateText
+import com.example.ui.theme.CoralError
+import com.example.ui.theme.CreamBackground
+import com.example.ui.theme.CreamSurface
+import com.example.ui.theme.DividerWarm
+import com.example.ui.theme.DropBlue
+import com.example.ui.theme.DropLostBeige
+import com.example.ui.theme.HardPurple
+import com.example.ui.theme.HardPurpleSoft
+
+@Composable
+fun GameplayScreen(
+    state: GameplayUiState,
+    saveData: SaveData,
+    adsManager: AdsManager,
+    exitingPaths: Map<Int, ExitingPathAnim>,
+    onBackClick: () -> Unit,
+    onOpenThemes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPathTapped: (ArrowPath) -> Unit,
+    onUserZoomOrPan: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onResetCamera: () -> Unit,
+    onHintClick: () -> Unit,
+    onWatchAdContinue: () -> Unit,
+    onRetry: () -> Unit,
+    onHome: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val boardTheme = BoardThemes.byId(saveData.selectedThemeId)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(boardTheme.boardBg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier.size(48.dp).testTag("gameplay_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = strings.home,
+                    tint = boardTheme.pathColor
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (state.isDailyChallenge) strings.dailyChallenge else strings.levelLabel(state.level.levelNumber),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = boardTheme.pathColor
+                )
+                if (state.level.isHard) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = HardPurpleSoft
+                    ) {
+                        Text(
+                            text = strings.hardLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HardPurple,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.level.isHard) {
+                    IconButton(
+                        onClick = onHintClick,
+                        modifier = Modifier.size(48.dp).testTag("gameplay_top_hard_hint_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lightbulb,
+                            contentDescription = strings.watchAdForHint,
+                            tint = HardPurple
+                        )
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = onOpenThemes,
+                        modifier = Modifier.size(48.dp).testTag("gameplay_themes_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Palette,
+                            contentDescription = strings.themes,
+                            tint = boardTheme.pathColor
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = boardTheme.accentColor,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 6.dp)
+                            .size(16.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("A", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(48.dp).testTag("gameplay_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = strings.settings,
+                        tint = boardTheme.pathColor
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = boardTheme.dotColor.copy(alpha = 0.55f), thickness = 1.dp)
+
+        // Water Drops Lives Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 20.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (i in 0 until state.maxDrops) {
+                val alive = i < state.dropsRemaining
+                Icon(
+                    imageVector = Icons.Filled.WaterDrop,
+                    contentDescription = null,
+                    tint = if (alive) DropBlue else DropLostBeige,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .size(26.dp)
+                )
+            }
+        }
+
+        // Interactive Board Area
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            BoardCanvas(
+                level = state.level,
+                activePaths = state.remainingPaths,
+                exitingPaths = exitingPaths,
+                shakingPathId = state.shakingPathId,
+                shakingNonce = state.shakingNonce,
+                hintPathId = state.hintPathId,
+                gridVisible = saveData.gridVisible,
+                colorBlindMode = saveData.colorBlindMode,
+                lineThicknessScale = saveData.lineThicknessScale,
+                theme = boardTheme,
+                resetCameraSignal = state.resetCameraSignal,
+                onPathTapped = onPathTapped,
+                onUserZoomOrPan = onUserZoomOrPan
+            )
+
+            // Non-blocking Tutorial Bubble for Levels 1–3
+            if (!saveData.tutorialCompleted && state.level.levelNumber in 1..3 && !state.isDailyChallenge) {
+                val msg = when (state.level.levelNumber) {
+                    1 -> strings.tapArrowTutorial
+                    2 -> strings.avoidRedTutorial
+                    else -> strings.tryHintTutorial
+                }
+                TutorialBubbleOverlay(
+                    text = msg,
+                    showHand = state.level.levelNumber == 1,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp, start = 20.dp, end = 20.dp)
+                )
+            }
+
+            // First Hard Level Pinch-to-Zoom Tooltip
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp)
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.showPinchTooltip,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = ChocolateText.copy(alpha = 0.88f),
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Pinch,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.pinchToZoomTooltip,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+        }
+
+        // Bottom Floating Controls Row (Grid toggle, Reset camera, Hint bulb with red counter badge)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = CreamSurface,
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleGrid,
+                        modifier = Modifier.testTag("gameplay_grid_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (saveData.gridVisible) Icons.Filled.GridOn else Icons.Filled.GridOff,
+                            contentDescription = "Toggle dot grid",
+                            tint = ChocolateText
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = CreamSurface,
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.size(54.dp)
+                ) {
+                    IconButton(
+                        onClick = onResetCamera,
+                        modifier = Modifier.testTag("gameplay_fit_board_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CenterFocusStrong,
+                            contentDescription = "Center board",
+                            tint = ChocolateText
+                        )
+                    }
+                }
+            }
+
+            // Hint Bulb with red badge
+            Box(modifier = Modifier.size(58.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = CreamSurface,
+                    shadowElevation = 5.dp,
+                    modifier = Modifier.size(54.dp).align(Alignment.Center)
+                ) {
+                    IconButton(
+                        onClick = onHintClick,
+                        modifier = Modifier.testTag("gameplay_hint_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lightbulb,
+                            contentDescription = strings.watchAdForHint,
+                            tint = CaramelPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = CoralError,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(22.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "${saveData.hintsRemaining}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        BannerAdSlot(adsRemoved = saveData.adsRemoved, adsManager = adsManager)
+    }
+
+    // Fail Popup: Out of drops!
+    if (state.isFailed) {
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = CreamBackground,
+                shadowElevation = 10.dp,
+                modifier = Modifier.widthIn(max = 360.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = CoralError.copy(alpha = 0.14f),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.WaterDrop,
+                                contentDescription = null,
+                                tint = CoralError,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.outOfDrops,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ChocolateText
+                    )
+                    Text(
+                        text = strings.outOfDropsSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ChocolateMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onWatchAdContinue,
+                        colors = ButtonDefaults.buttonColors(containerColor = CaramelPrimary),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("fail_watch_ad_button")
+                    ) {
+                        Text(strings.watchAdToContinue, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onRetry,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("fail_retry_button")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.retry)
+                        }
+                        OutlinedButton(
+                            onClick = onHome,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("fail_home_button")
+                        ) {
+                            Text(strings.home)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TutorialBubbleOverlay(
+    text: String,
+    showHand: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "tutorialHand")
+    val bob by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 8f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "bob"
+    )
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = CreamSurface,
+        shadowElevation = 6.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (showHand) {
+                Icon(
+                    imageVector = Icons.Filled.PanToolAlt,
+                    contentDescription = null,
+                    tint = CaramelPrimary,
+                    modifier = Modifier.size(24.dp).offset(y = bob.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ChocolateText
+            )
+        }
+    }
+}

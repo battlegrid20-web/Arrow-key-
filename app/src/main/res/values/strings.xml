@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Arrow Flow</string>
+    <string name="splash_quote">Play for 30 minutes daily, you\'ll sleep better and soundly.</string>
+    <string name="splash_attribution">Arrow Flow</string>
+    <string name="splash_syncing">Syncing… Please wait while we save your progress.</string>
+    <string name="consent_title">Welcome to Arrow Flow!</string>
+    <string name="consent_body">Please read and accept our Terms of Service and Privacy Policy.</string>
+    <string name="consent_accept">Accept</string>
+    <string name="play_label">Play</string>
+    <string name="level_format">Level %d</string>
+    <string name="hard_label">Hard</string>
+    <string name="normal_label">Normal</string>
+</resources>
