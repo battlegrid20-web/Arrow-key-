@@ -15,4 +15,4 @@
   - Startup / Consent: `init` (when already accepted) and `acceptConsent()` initialize `adsManager`.
   - Interstitial transitions: `handleLevelWon()` and `retryCurrentLevel()`.
   - Rewarded hooks: `watchAdToContinueDrops()`, `watchAdForHint()`, `watchAdDoubleResultCoins()`, `claimDailyFreeBonus()`, and `selectOrUnlockThemeWithAd()`.
-- `app/src/main/java/com/example/ui/screens/BootAndHomeScreens.kt`: `BannerAdSlot` mounts a Unity Ads `BannerView` (`UnityBannerSize(320, 50)`) on Home and Gameplay (`GameplayScreen.kt`) with clean `destroy()` on dispose and collapse when **Remove Ads** is purchased.
+- `app/src/main/java/com/example/ui/screens/BootAndHomeScreens.kt`: `BannerAdSlot` mounts a Unity Ads `BannerView` (`UnityBannerSize(320, 50)`) on Home and Gameplay (`GameplayScreen.kt`) with clean `destroy()` on dispose.

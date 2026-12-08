@@ -149,7 +149,7 @@ class SaveSystem(private val context: Context) {
             consentAccepted = obj.optBoolean("consentAccepted", false),
             zoomTooltipShown = obj.optBoolean("zoomTooltipShown", false),
             tutorialCompleted = obj.optBoolean("tutorialCompleted", false),
-            adsRemoved = obj.optBoolean("adsRemoved", false),
+            adsRemoved = false,
             dailyChallengeCompletedDates = dailyDates,
             dailyBonusLastClaimedEpochDay = obj.optLong("dailyBonusLastClaimedEpochDay", -1L),
             leagueScore = obj.optInt("leagueScore", 0).coerceAtLeast(0),

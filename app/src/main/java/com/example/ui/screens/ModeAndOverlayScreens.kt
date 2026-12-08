@@ -370,8 +370,6 @@ fun SettingsDialog(
     onToggleVibration: (Boolean) -> Unit,
     onToggleColorBlind: (Boolean) -> Unit,
     onSelectLanguage: (String) -> Unit,
-    onRemoveAds: () -> Unit,
-    onRestorePurchases: () -> Unit,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onRateUs: () -> Unit,
@@ -423,23 +421,6 @@ fun SettingsDialog(
                 }
 
                 HorizontalDivider(color = DividerWarm)
-                Button(
-                    onClick = onRemoveAds,
-                    enabled = !saveData.adsRemoved,
-                    colors = ButtonDefaults.buttonColors(containerColor = CaramelPrimary),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(if (saveData.adsRemoved) strings.adsRemovedBadge else strings.removeAds)
-                }
-                OutlinedButton(
-                    onClick = onRestorePurchases,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Text(strings.restorePurchases)
-                }
-
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onPrivacyClickFix(onOpenPrivacy)) { Text(strings.privacyPolicy) }
                     TextButton(onClick = onOpenTerms) { Text(strings.termsOfService) }

@@ -380,7 +380,7 @@ fun GameplayScreen(
             }
         }
 
-        BannerAdSlot(adsRemoved = saveData.adsRemoved, adsManager = adsManager)
+        BannerAdSlot(adsRemoved = false, adsManager = adsManager)
     }
 
     // Fail Popup: Out of drops!

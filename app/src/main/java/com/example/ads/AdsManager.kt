@@ -611,13 +611,3 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
-
-class IapManager {
-    fun purchaseRemoveAds(onSuccess: () -> Unit) {
-        onSuccess()
-    }
-
-    fun restorePurchases(currentlyAdsRemoved: Boolean, onResult: (Boolean) -> Unit) {
-        onResult(currentlyAdsRemoved)
-    }
-}

@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ads.AdsManager
-import com.example.ads.IapManager
 import com.example.audio.HapticController
 import com.example.audio.SoundEngine
 import com.example.board.ArrowPath
@@ -89,7 +88,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val soundEngine = SoundEngine()
     val haptics = HapticController(application)
     val adsManager = AdsManager()
-    val iapManager = IapManager()
 
     private val _saveData = MutableStateFlow(saveSystem.load())
     val saveData: StateFlow<SaveData> = _saveData.asStateFlow()
@@ -387,13 +385,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val showInterstitial = !finalState.isDailyChallenge &&
                 adsManager.shouldShowInterstitialOnLevelComplete(
                     levelNumber = levelNum,
-                    adsRemoved = _saveData.value.adsRemoved,
+                    adsRemoved = false,
                     justWatchedRewarded = justWatchedRewarded
                 )
             justWatchedRewarded = false
             if (showInterstitial) {
                 soundEngine.setAdMuted(true)
-                adsManager.showInterstitial(_saveData.value.adsRemoved) {
+                adsManager.showInterstitial(adsRemoved = false) {
                     soundEngine.setAdMuted(false)
                     if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
                     showResultOrStreak()
@@ -487,11 +485,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val state = _gameplay.value ?: return
         val shouldShowAd = adsManager.shouldShowInterstitialOnRetry(
             levelNumber = state.level.levelNumber,
-            adsRemoved = _saveData.value.adsRemoved
+            adsRemoved = false
         )
         if (shouldShowAd) {
             soundEngine.setAdMuted(true)
-            adsManager.showInterstitial(_saveData.value.adsRemoved) {
+            adsManager.showInterstitial(adsRemoved = false) {
                 soundEngine.setAdMuted(false)
                 if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
                 startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
@@ -683,21 +681,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFontScale(scale: Float) {
         updateSave { it.copy(fontSizeScale = scale.coerceIn(0.85f, 1.3f)) }
-    }
-
-    fun purchaseRemoveAds() {
-        soundEngine.playClick()
-        iapManager.purchaseRemoveAds {
-            updateSave { it.copy(adsRemoved = true) }
-            showToast(currentStrings().adsRemovedBadge)
-        }
-    }
-
-    fun restorePurchases() {
-        soundEngine.playClick()
-        iapManager.restorePurchases(_saveData.value.adsRemoved) { restored ->
-            showToast(if (restored) currentStrings().adsRemovedBadge else currentStrings().restorePurchases)
-        }
     }
 
     fun confirmQuitGameplay() {

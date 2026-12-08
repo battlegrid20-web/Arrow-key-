@@ -209,8 +209,6 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         onToggleVibration = { viewModel.toggleVibration(it) },
                         onToggleColorBlind = { viewModel.toggleColorBlind(it) },
                         onSelectLanguage = { viewModel.setLanguage(it) },
-                        onRemoveAds = { viewModel.purchaseRemoveAds() },
-                        onRestorePurchases = { viewModel.restorePurchases() },
                         onOpenTerms = { viewModel.openModal(ActiveModal.TERMS) },
                         onOpenPrivacy = { viewModel.openModal(ActiveModal.PRIVACY) },
                         onRateUs = { viewModel.showToast("Thank you for playing Arrow Flow!") },

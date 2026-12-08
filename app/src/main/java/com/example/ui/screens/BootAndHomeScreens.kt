@@ -607,7 +607,7 @@ fun HomeScreen(
         }
 
         // Bottom banner ad reserved safe space
-        BannerAdSlot(adsRemoved = saveData.adsRemoved, adsManager = adsManager)
+        BannerAdSlot(adsRemoved = false, adsManager = adsManager)
     }
 }
 
