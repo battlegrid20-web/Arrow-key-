@@ -44,12 +44,14 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = false
+      buildConfigField("boolean", "UNITY_ADS_TEST_MODE", "false")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      buildConfigField("boolean", "UNITY_ADS_TEST_MODE", "true")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -121,7 +123,7 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.play.services.ads)
+  implementation(libs.unity.ads)
   // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

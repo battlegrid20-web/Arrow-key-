@@ -108,12 +108,15 @@ class SoundEngine {
                 .setBufferSizeInBytes(bufSize)
                 .build()
 
-            track.write(pcm, 0, pcm.size)
-            track.play()
-            val durationMs = (pcm.size * 1000L / sampleRate) + 40L
-            Thread.sleep(durationMs)
-            track.stop()
-            track.release()
+            try {
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                val durationMs = (pcm.size * 1000L / sampleRate) + 40L
+                Thread.sleep(durationMs)
+            } finally {
+                runCatching { track.stop() }
+                runCatching { track.release() }
+            }
         }
     }
 

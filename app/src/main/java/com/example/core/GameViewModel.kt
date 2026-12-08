@@ -774,5 +774,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         timerJob?.cancel()
         soundEngine.release()
+        adsManager.release()
     }
 }

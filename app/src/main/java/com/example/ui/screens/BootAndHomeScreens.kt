@@ -91,12 +91,13 @@ import com.example.R
 import com.example.ads.AdsManager
 import com.example.ads.findActivity
 import com.example.core.SaveData
+import android.os.Handler
+import android.os.Looper
 import com.example.localization.LocalAppStrings
-import com.google.android.gms.ads.AdListener
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.AdSize
-import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.LoadAdError
+import com.unity3d.services.banners.BannerErrorInfo
+import com.unity3d.services.banners.BannerView
+import com.unity3d.services.banners.UnityBannerSize
+import java.util.concurrent.atomic.AtomicBoolean
 import com.example.ui.theme.CaramelDark
 import com.example.ui.theme.CaramelPrimary
 import com.example.ui.theme.CaramelSoft
@@ -701,38 +702,63 @@ fun BannerAdSlot(
     val lifecycleOwner = LocalLifecycleOwner.current
     val adsStatus = adsManager?.status?.collectAsStateWithLifecycle()?.value
     val isReadyToLoad = adsStatus?.initialized == true
-    val bannerUnitId = adsManager?.activeBannerUnitId() ?: "ca-app-pub-9273232147125452/4784510973"
-    var bannerLoaded by remember(bannerUnitId, isReadyToLoad) { mutableStateOf(false) }
+    val bannerPlacementId = adsManager?.activeBannerPlacementId() ?: "BP_Banner_Android"
+    var bannerLoaded by remember(bannerPlacementId, isReadyToLoad) { mutableStateOf(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    val adView = remember(activity, isReadyToLoad, bannerUnitId) {
+    val destroyedFlag = remember(activity, isReadyToLoad, bannerPlacementId) { AtomicBoolean(false) }
+
+    val bannerView = remember(activity, isReadyToLoad, bannerPlacementId) {
         if (activity != null && !activity.isFinishing && !activity.isDestroyed && adsManager != null && isReadyToLoad) {
             runCatching {
-                AdView(activity).apply {
-                    setAdSize(AdSize.BANNER)
-                    adUnitId = bannerUnitId
-                    adListener = object : AdListener() {
-                        override fun onAdLoaded() {
-                            bannerLoaded = true
-                            adsManager.logBannerEvent("banner_load", bannerUnitId)
+                BannerView(activity, bannerPlacementId, UnityBannerSize(320, 50)).apply {
+                    listener = object : BannerView.Listener() {
+                        override fun onBannerLoaded(bannerAdView: BannerView?) {
+                            mainHandler.post {
+                                if (!destroyedFlag.get()) {
+                                    bannerLoaded = true
+                                    adsManager.logBannerEvent("banner_load", bannerPlacementId)
+                                }
+                            }
                         }
 
-                        override fun onAdOpened() {
-                            adsManager.logBannerEvent("banner_open", bannerUnitId)
+                        override fun onBannerShown(bannerAdView: BannerView?) {
+                            mainHandler.post {
+                                if (!destroyedFlag.get()) {
+                                    adsManager.logBannerEvent("banner_shown", bannerPlacementId)
+                                }
+                            }
                         }
 
-                        override fun onAdClicked() {
-                            adsManager.logBannerEvent("banner_click", bannerUnitId)
+                        override fun onBannerClick(bannerAdView: BannerView?) {
+                            mainHandler.post {
+                                if (!destroyedFlag.get()) {
+                                    adsManager.logBannerEvent("banner_click", bannerPlacementId)
+                                }
+                            }
                         }
 
-                        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                            bannerLoaded = false
-                            adsManager.logBannerEvent(
-                                "banner_fail",
-                                "$bannerUnitId (code=${loadAdError.code}): ${loadAdError.message}"
-                            )
+                        override fun onBannerFailedToLoad(bannerAdView: BannerView?, errorInfo: BannerErrorInfo?) {
+                            mainHandler.post {
+                                if (!destroyedFlag.get()) {
+                                    bannerLoaded = false
+                                    adsManager.logBannerEvent(
+                                        "banner_fail",
+                                        "$bannerPlacementId (${errorInfo?.errorCode}): ${errorInfo?.errorMessage.orEmpty()}"
+                                    )
+                                }
+                            }
+                        }
+
+                        override fun onBannerLeftApplication(bannerAdView: BannerView?) {
+                            mainHandler.post {
+                                if (!destroyedFlag.get()) {
+                                    adsManager.logBannerEvent("banner_left_app", bannerPlacementId)
+                                }
+                            }
                         }
                     }
-                    loadAd(AdRequest.Builder().build())
+                    load()
                 }
             }.onFailure {
                 adsManager.logBannerEvent("banner_error", "${it.message}")
@@ -740,18 +766,25 @@ fun BannerAdSlot(
         } else null
     }
 
-    DisposableEffect(lifecycleOwner, adView) {
+    fun destroyBannerOnce() {
+        if (bannerView != null && destroyedFlag.compareAndSet(false, true)) {
+            runCatching {
+                bannerView.listener = null
+                bannerView.destroy()
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, bannerView) {
         val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> runCatching { adView?.resume() }
-                Lifecycle.Event.ON_PAUSE -> runCatching { adView?.pause() }
-                else -> Unit
+            if (event == Lifecycle.Event.ON_DESTROY) {
+                destroyBannerOnce()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { adView?.destroy() }
+            destroyBannerOnce()
         }
     }
 
@@ -772,10 +805,11 @@ fun BannerAdSlot(
                     fontSize = 11.sp
                 )
             }
-            if (adView != null) {
-                key(adView) {
+            if (bannerView != null) {
+                key(bannerView) {
                     AndroidView(
-                        factory = { adView },
+                        factory = { bannerView },
+                        onRelease = { destroyBannerOnce() },
                         modifier = Modifier.width(320.dp).height(50.dp)
                     )
                 }
