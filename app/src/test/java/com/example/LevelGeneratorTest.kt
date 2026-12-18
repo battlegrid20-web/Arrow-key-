@@ -79,4 +79,31 @@ class LevelGeneratorTest {
         assertTrue(ads.shouldShowInterstitialOnLevelComplete(6, adsRemoved = false, justWatchedRewarded = false, nowMs = 200_000L))
         assertFalse(ads.shouldShowInterstitialOnLevelComplete(9, adsRemoved = true, justWatchedRewarded = false, nowMs = 500_000L))
     }
+
+    @Test
+    fun `endless mode generates varied solvable levels across stages and salts`() {
+        val salts = listOf(123456L, 987654321L)
+        for (salt in salts) {
+            for (stage in 1..100) {
+                val level = LevelGenerator.generateEndlessLevel(stage, salt)
+                val seenCells = HashSet<Cell>()
+                for (path in level.paths) {
+                    assertTrue("Empty path in endless stage $stage", path.cells.isNotEmpty())
+                    for (c in path.cells) {
+                        assertTrue("Cell $c out of mask in endless stage $stage", level.isInsideMask(c.x, c.y))
+                        assertTrue("Overlapping cell $c in endless stage $stage", seenCells.add(c))
+                    }
+                }
+                var maskCount = 0
+                for (y in 0 until level.height) {
+                    for (x in 0 until level.width) {
+                        if (level.mask[y][x]) maskCount++
+                    }
+                }
+                assertEquals("Mask coverage mismatch in endless stage $stage", maskCount, seenCells.size)
+                val solve = LevelSolver.solve(level.paths, level.width, level.height)
+                assertTrue("Endless stage $stage is not solvable", solve.isSolvable)
+            }
+        }
+    }
 }

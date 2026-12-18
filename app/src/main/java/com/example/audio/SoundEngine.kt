@@ -12,9 +12,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -23,6 +25,7 @@ class SoundEngine {
     private val sampleRate = 22050
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var musicJob: Job? = null
+    private val activeSfxCount = AtomicInteger(0)
 
     @Volatile var soundEnabled: Boolean = true
     @Volatile var musicEnabled: Boolean = true
@@ -35,6 +38,29 @@ class SoundEngine {
     private val clickPcm by lazy { synthTone(640.0, 0.04, 0.2, decay = 48.0) }
     private val winPcm by lazy { synthArpeggio(listOf(523.25, 659.25, 783.99, 1046.50), 0.11, 0.32) }
     private val sunPcm by lazy { synthArpeggio(listOf(440.0, 554.37, 659.25, 880.0), 0.13, 0.34) }
+    private val ambientNotes by lazy {
+        val unique = mapOf(
+            261.63 to synthTone(261.63, 0.65, 0.08, decay = 4.2),
+            293.66 to synthTone(293.66, 0.65, 0.08, decay = 4.2),
+            329.63 to synthTone(329.63, 0.65, 0.08, decay = 4.2),
+            392.00 to synthTone(392.00, 0.65, 0.08, decay = 4.2),
+            440.00 to synthTone(440.00, 0.65, 0.08, decay = 4.2)
+        )
+        listOf(261.63, 293.66, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66).map { unique.getValue(it) }
+    }
+
+    init {
+        scope.launch(Dispatchers.Default) {
+            tapPcm
+            slidePcm
+            errorPcm
+            starPopPcm
+            clickPcm
+            winPcm
+            sunPcm
+            ambientNotes
+        }
+    }
 
     fun playTap() = playClip(tapPcm)
     fun playSlideOut() = playClip(slidePcm)
@@ -51,13 +77,12 @@ class SoundEngine {
 
     fun startAmbientMusic() {
         if (!musicEnabled || mutedForAd || musicJob?.isActive == true) return
-        val notes = listOf(261.63, 293.66, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66)
         musicJob = scope.launch {
+            val sequence = ambientNotes
             var idx = 0
             while (isActive) {
                 if (musicEnabled && !mutedForAd) {
-                    val pcm = synthTone(notes[idx % notes.size], 0.65, 0.08, decay = 4.2)
-                    playRawSync(pcm)
+                    playRawSync(sequence[idx % sequence.size])
                     idx++
                 }
                 delay(750L)
@@ -72,12 +97,22 @@ class SoundEngine {
 
     fun release() {
         stopAmbientMusic()
+        scope.cancel()
     }
 
     private fun playClip(pcm: ShortArray) {
         if (!soundEnabled || mutedForAd) return
+        if (activeSfxCount.get() >= 4) return
         scope.launch {
-            playRawSync(pcm)
+            if (activeSfxCount.incrementAndGet() <= 4) {
+                try {
+                    playRawSync(pcm)
+                } finally {
+                    activeSfxCount.decrementAndGet()
+                }
+            } else {
+                activeSfxCount.decrementAndGet()
+            }
         }
     }
 

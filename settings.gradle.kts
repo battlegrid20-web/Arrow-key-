@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Arrow Flow"
+rootProject.name = "Arrow Out"
 
 include(":app")

@@ -28,12 +28,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.WbSunny
@@ -101,6 +103,7 @@ fun ResultScreen(
     onReplay: () -> Unit,
     onHome: () -> Unit,
     onDoubleCoinsAd: () -> Unit,
+    onShare: () -> Unit = {},
     onPlayStarPopSound: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -149,41 +152,50 @@ fun ResultScreen(
 
     val (nextLvlNum, nextIsHard) = nextLevelInfo
 
+    val resultBgBrush = remember {
+        Brush.radialGradient(
+            colors = listOf(Color(0xFFF6B97A), Color(0xFFD98744), CaramelPrimary)
+        )
+    }
+    val rayAngles = remember {
+        val rayCount = 16
+        List(rayCount) { i ->
+            val angle = (i * (360f / rayCount)) * (Math.PI / 180.0)
+            cos(angle).toFloat() to sin(angle).toFloat()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFFF6B97A), Color(0xFFD98744), CaramelPrimary)
-                )
-            )
+            .background(resultBgBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Sunburst & Confetti Canvas
+        // Sunburst & Confetti Canvas (precomputed trig + deferred state reads)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height * 0.25f)
-            val rayCount = 16
-            for (i in 0 until rayCount) {
-                val angle = (i * (360f / rayCount)) * (Math.PI / 180.0)
-                val end = Offset(
-                    x = center.x + (cos(angle) * size.maxDimension).toFloat(),
-                    y = center.y + (sin(angle) * size.maxDimension).toFloat()
-                )
+            val rayColor = Color.White.copy(alpha = 0.08f)
+            val maxDim = size.maxDimension
+            for (i in rayAngles.indices) {
+                val (cx, sy) = rayAngles[i]
                 drawLine(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = rayColor,
                     start = center,
-                    end = end,
+                    end = Offset(center.x + cx * maxDim, center.y + sy * maxDim),
                     strokeWidth = 38f
                 )
             }
 
-            if (confettiProgress.value < 0.99f) {
-                for (c in confetti) {
-                    val y = ((c.phase + confettiProgress.value * c.speed) % 1.15f) * size.height
-                    val x = c.xFrac * size.width + sin((confettiProgress.value * 10f + c.phase * 6f).toDouble()).toFloat() * 24f
+            val progress = confettiProgress.value
+            if (progress < 0.99f) {
+                val alpha = (1f - progress).coerceIn(0f, 1f)
+                for (i in confetti.indices) {
+                    val c = confetti[i]
+                    val y = ((c.phase + progress * c.speed) % 1.15f) * size.height
+                    val x = c.xFrac * size.width + sin((progress * 10f + c.phase * 6f).toDouble()).toFloat() * 24f
                     drawCircle(
-                        color = c.color.copy(alpha = (1f - confettiProgress.value).coerceIn(0f, 1f)),
+                        color = c.color.copy(alpha = alpha),
                         radius = c.size,
                         center = Offset(x, y)
                     )
@@ -275,7 +287,11 @@ fun ResultScreen(
                         ) {
                             MiniStat(Icons.Filled.TrackChanges, "${result.accuracyPercent}%", strings.accuracy, EmeraldSuccess)
                             MiniStat(Icons.Filled.Close, "×${result.mistakes}", strings.mistakes, CoralError)
-                            MiniStat(Icons.Filled.Lightbulb, "${result.hintsUsed}", strings.hintsUsed, CaramelPrimary)
+                            if (result.maxCombo >= 2) {
+                                MiniStat(Icons.Filled.Bolt, "×${result.maxCombo}", strings.bestComboLabel, CaramelPrimary)
+                            } else {
+                                MiniStat(Icons.Filled.Lightbulb, "${result.hintsUsed}", strings.hintsUsed, CaramelPrimary)
+                            }
                         }
                     }
                 }
@@ -356,10 +372,10 @@ fun ResultScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Secondary Row: Replay, Home, Watch Ad x2 Coins
+            // Secondary Row: Replay, Home, Share, Watch Ad x2 Coins
             Row(
                 modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onReplay,
@@ -377,6 +393,14 @@ fun ResultScreen(
                 ) {
                     Icon(Icons.Filled.Home, contentDescription = strings.home, modifier = Modifier.size(18.dp))
                 }
+                OutlinedButton(
+                    onClick = onShare,
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = CreamSurface),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("result_share_button")
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = strings.shareResult, modifier = Modifier.size(18.dp))
+                }
                 Button(
                     onClick = onDoubleCoinsAd,
                     enabled = !result.doubledCoinsClaimed,
@@ -385,7 +409,7 @@ fun ResultScreen(
                         contentColor = ChocolateText
                     ),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(2f).height(48.dp).testTag("result_double_coins_button")
+                    modifier = Modifier.weight(2.1f).height(48.dp).testTag("result_double_coins_button")
                 ) {
                     Text(
                         text = if (result.doubledCoinsClaimed) "+${result.coinsEarned}" else strings.doubleCoinsAd,

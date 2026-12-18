@@ -32,11 +32,10 @@ object LevelGenerator {
         }
 
         val spec = DifficultyConfig.specForLevel(levelNumber)
-        val template = if (levelNumber <= 4) null else SilhouetteLibrary.pickTemplateForLevel(levelNumber)
-        val mask = if (template == null) {
-            SilhouetteLibrary.rectangleMask(spec.width, spec.height)
+        val (shapeName, mask) = if (levelNumber <= 4) {
+            "Classic" to SilhouetteLibrary.rectangleMask(spec.width, spec.height)
         } else {
-            SilhouetteLibrary.sampleMask(template, spec.width, spec.height)
+            SilhouetteLibrary.pickMaskForLevel(levelNumber, spec.width, spec.height)
         }
 
         val level = generateFromMask(
@@ -46,10 +45,42 @@ object LevelGenerator {
             height = spec.height,
             mask = mask,
             spec = spec,
-            shapeName = template?.name ?: "Classic"
+            shapeName = shapeName
         )
         synchronized(cache) { cache[levelNumber] = level }
         return level
+    }
+
+    fun generateEndlessLevel(stageNumber: Int, runSalt: Long): LevelData {
+        val growth = (stageNumber / 3).coerceAtMost(10)
+        val isHard = stageNumber >= 3 && stageNumber % 3 == 0
+        val width = (8 + growth).coerceAtMost(24)
+        val height = (10 + (growth * 1.4f).toInt()).coerceAtMost(32)
+        val spec = DifficultySpec(
+            width = width,
+            height = height,
+            minPathLen = 3,
+            maxPathLen = if (isHard) 15 else 11,
+            drops = 4,
+            isHard = isHard,
+            turnBias = if (isHard) 0.72f else 0.52f
+        )
+        val seed = runSalt * 6364136223846793005L + stageNumber.toLong() * 2654435761L + 97L
+        val (shapeName, mask) = if (stageNumber == 1) {
+            "Classic" to SilhouetteLibrary.rectangleMask(width, height)
+        } else {
+            val mixed = (stageNumber + ((runSalt ushr 3) % 100).toInt()).coerceAtLeast(5)
+            SilhouetteLibrary.pickMaskForLevel(mixed, width, height)
+        }
+        return generateFromMask(
+            seed = seed,
+            levelNumber = stageNumber,
+            width = width,
+            height = height,
+            mask = mask,
+            spec = spec,
+            shapeName = "$shapeName · ∞"
+        )
     }
 
     fun generateDailyLevel(year: Int, month: Int, day: Int): LevelData {

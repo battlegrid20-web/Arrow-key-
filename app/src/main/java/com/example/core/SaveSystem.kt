@@ -24,7 +24,7 @@ class SaveSystem(private val context: Context) {
 
     @Synchronized
     fun save(data: SaveData) {
-        val json = toJson(data).toString(2)
+        val json = toJson(data).toString()
         runCatching {
             tempFile.writeText(json, Charsets.UTF_8)
             if (primaryFile.exists()) {
@@ -73,6 +73,11 @@ class SaveSystem(private val context: Context) {
         obj.put("dailyBonusLastClaimedEpochDay", d.dailyBonusLastClaimedEpochDay)
         obj.put("leagueScore", d.leagueScore)
         obj.put("cloudPromptDismissedForLevel", d.cloudPromptDismissedForLevel)
+        obj.put("bestCombo", d.bestCombo)
+        obj.put("flawlessClears", d.flawlessClears)
+        obj.put("sRankClears", d.sRankClears)
+        obj.put("hardLevelsCleared", d.hardLevelsCleared)
+        obj.put("bestEndlessStreak", d.bestEndlessStreak)
 
         val scoresObj = JSONObject()
         d.bestScores.forEach { (k, v) -> scoresObj.put(k.toString(), v) }
@@ -84,6 +89,7 @@ class SaveSystem(private val context: Context) {
 
         obj.put("unlockedThemes", JSONArray(d.unlockedThemes.toList()))
         obj.put("dailyChallengeCompletedDates", JSONArray(d.dailyChallengeCompletedDates.toList()))
+        obj.put("unlockedAchievements", JSONArray(d.unlockedAchievements.toList()))
         return obj
     }
 
@@ -124,6 +130,13 @@ class SaveSystem(private val context: Context) {
             }
         }
 
+        val achievements = HashSet<String>()
+        obj.optJSONArray("unlockedAchievements")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { achievements.add(it) }
+            }
+        }
+
         return SaveData(
             version = obj.optInt("version", SaveData.CURRENT_VERSION),
             currentLevel = obj.optInt("currentLevel", 1).coerceAtLeast(1),
@@ -153,7 +166,13 @@ class SaveSystem(private val context: Context) {
             dailyChallengeCompletedDates = dailyDates,
             dailyBonusLastClaimedEpochDay = obj.optLong("dailyBonusLastClaimedEpochDay", -1L),
             leagueScore = obj.optInt("leagueScore", 0).coerceAtLeast(0),
-            cloudPromptDismissedForLevel = obj.optInt("cloudPromptDismissedForLevel", 0)
+            cloudPromptDismissedForLevel = obj.optInt("cloudPromptDismissedForLevel", 0),
+            unlockedAchievements = achievements,
+            bestCombo = obj.optInt("bestCombo", 0).coerceAtLeast(0),
+            flawlessClears = obj.optInt("flawlessClears", 0).coerceAtLeast(0),
+            sRankClears = obj.optInt("sRankClears", 0).coerceAtLeast(0),
+            hardLevelsCleared = obj.optInt("hardLevelsCleared", 0).coerceAtLeast(0),
+            bestEndlessStreak = obj.optInt("bestEndlessStreak", 0).coerceAtLeast(0)
         )
     }
 }

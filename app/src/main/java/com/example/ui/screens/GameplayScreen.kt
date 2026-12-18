@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.GridOff
@@ -43,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -51,6 +58,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -104,7 +113,6 @@ fun GameplayScreen(
             .fillMaxSize()
             .background(boardTheme.boardBg)
             .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         // Top Bar
         Row(
@@ -126,8 +134,13 @@ fun GameplayScreen(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val topTitle = when {
+                    state.isEndlessMode -> strings.endlessStageLabel(state.level.levelNumber)
+                    state.isDailyChallenge -> strings.dailyChallenge
+                    else -> strings.levelLabel(state.level.levelNumber)
+                }
                 Text(
-                    text = if (state.isDailyChallenge) strings.dailyChallenge else strings.levelLabel(state.level.levelNumber),
+                    text = topTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = boardTheme.pathColor
                 )
@@ -199,24 +212,108 @@ fun GameplayScreen(
 
         HorizontalDivider(color = boardTheme.dotColor.copy(alpha = 0.55f), thickness = 1.dp)
 
-        // Water Drops Lives Row
-        Row(
+        // Sleek animated progress bar + Water Drops Lives Row
+        val totalPaths = state.level.paths.size.coerceAtLeast(1)
+        val clearedPaths = (totalPaths - state.remainingPaths.size).coerceIn(0, totalPaths)
+        val levelProgress by animateFloatAsState(
+            targetValue = clearedPaths.toFloat() / totalPaths.toFloat(),
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+            label = "levelProgress"
+        )
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 20.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            for (i in 0 until state.maxDrops) {
-                val alive = i < state.dropsRemaining
-                Icon(
-                    imageVector = Icons.Filled.WaterDrop,
-                    contentDescription = null,
-                    tint = if (alive) DropBlue else DropLostBeige,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { levelProgress },
                     modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(26.dp)
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = boardTheme.accentColor,
+                    trackColor = boardTheme.dotColor.copy(alpha = 0.38f)
                 )
+                if (state.currentCombo >= 2) {
+                    val comboScale by animateFloatAsState(
+                        targetValue = if (state.currentCombo >= 4) 1.06f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "comboScale"
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = boardTheme.accentColor.copy(alpha = 0.18f),
+                        modifier = Modifier.scale(comboScale)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = boardTheme.accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = strings.comboLabel(state.currentCombo),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = boardTheme.accentColor,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = boardTheme.dotColor.copy(alpha = 0.25f)
+                ) {
+                    Text(
+                        text = "$clearedPaths/$totalPaths",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = boardTheme.pathColor,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until state.maxDrops) {
+                    val alive = i < state.dropsRemaining
+                    val dropColor by animateColorAsState(
+                        targetValue = if (alive) DropBlue else DropLostBeige.copy(alpha = 0.55f),
+                        animationSpec = tween(240),
+                        label = "dropColor"
+                    )
+                    val dropScale by animateFloatAsState(
+                        targetValue = if (alive) 1f else 0.82f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "dropScale"
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.WaterDrop,
+                        contentDescription = null,
+                        tint = dropColor,
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(25.dp)
+                            .scale(dropScale)
+                    )
+                }
             }
         }
 
@@ -243,7 +340,7 @@ fun GameplayScreen(
             )
 
             // Non-blocking Tutorial Bubble for Levels 1–3
-            if (!saveData.tutorialCompleted && state.level.levelNumber in 1..3 && !state.isDailyChallenge) {
+            if (!saveData.tutorialCompleted && state.level.levelNumber in 1..3 && !state.isDailyChallenge && !state.isEndlessMode) {
                 val msg = when (state.level.levelNumber) {
                     1 -> strings.tapArrowTutorial
                     2 -> strings.avoidRedTutorial
@@ -297,6 +394,10 @@ fun GameplayScreen(
         }
 
         // Bottom Floating Controls Row (Grid toggle, Reset camera, Hint bulb with red counter badge)
+        val dockBg = if (boardTheme.id == "midnight_ink") Color(0xFF2B2622) else CreamSurface
+        val dockBorder = if (boardTheme.id == "midnight_ink") Color(0xFF473E35) else DividerWarm
+        val dockIconTint = if (boardTheme.id == "midnight_ink") Color(0xFFF2E6D8) else ChocolateText
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,8 +408,9 @@ fun GameplayScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
                     shape = CircleShape,
-                    color = CreamSurface,
-                    shadowElevation = 5.dp,
+                    color = dockBg,
+                    border = BorderStroke(1.dp, dockBorder),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.size(54.dp)
                 ) {
                     IconButton(
@@ -318,14 +420,15 @@ fun GameplayScreen(
                         Icon(
                             imageVector = if (saveData.gridVisible) Icons.Filled.GridOn else Icons.Filled.GridOff,
                             contentDescription = "Toggle dot grid",
-                            tint = ChocolateText
+                            tint = dockIconTint
                         )
                     }
                 }
                 Surface(
                     shape = CircleShape,
-                    color = CreamSurface,
-                    shadowElevation = 5.dp,
+                    color = dockBg,
+                    border = BorderStroke(1.dp, dockBorder),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.size(54.dp)
                 ) {
                     IconButton(
@@ -335,7 +438,7 @@ fun GameplayScreen(
                         Icon(
                             imageVector = Icons.Filled.CenterFocusStrong,
                             contentDescription = "Center board",
-                            tint = ChocolateText
+                            tint = dockIconTint
                         )
                     }
                 }
@@ -345,8 +448,9 @@ fun GameplayScreen(
             Box(modifier = Modifier.size(58.dp)) {
                 Surface(
                     shape = CircleShape,
-                    color = CreamSurface,
-                    shadowElevation = 5.dp,
+                    color = dockBg,
+                    border = BorderStroke(1.dp, dockBorder),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.size(54.dp).align(Alignment.Center)
                 ) {
                     IconButton(
@@ -356,7 +460,7 @@ fun GameplayScreen(
                         Icon(
                             imageVector = Icons.Filled.Lightbulb,
                             contentDescription = strings.watchAdForHint,
-                            tint = CaramelPrimary,
+                            tint = boardTheme.accentColor,
                             modifier = Modifier.size(28.dp)
                         )
                     }
@@ -364,6 +468,7 @@ fun GameplayScreen(
                 Surface(
                     shape = CircleShape,
                     color = CoralError,
+                    shadowElevation = 2.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(22.dp)
@@ -379,8 +484,6 @@ fun GameplayScreen(
                 }
             }
         }
-
-        BannerAdSlot(adsRemoved = false, adsManager = adsManager)
     }
 
     // Fail Popup: Out of drops!
@@ -464,16 +567,10 @@ private fun TutorialBubbleOverlay(
     showHand: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "tutorialHand")
-    val bob by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 8f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "bob"
-    )
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = CreamSurface,
+        border = BorderStroke(1.dp, DividerWarm),
         shadowElevation = 6.dp,
         modifier = modifier
     ) {
@@ -483,6 +580,13 @@ private fun TutorialBubbleOverlay(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (showHand) {
+                val transition = rememberInfiniteTransition(label = "tutorialHand")
+                val bob by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 7f,
+                    animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+                    label = "bob"
+                )
                 Icon(
                     imageVector = Icons.Filled.PanToolAlt,
                     contentDescription = null,

@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -7,11 +9,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
@@ -23,13 +30,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.ActiveModal
 import com.example.core.AppScreen
 import com.example.core.GameViewModel
+import com.example.core.ResultUiState
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsForLanguage
+import com.example.ui.screens.AchievementsScreen
+import com.example.ui.screens.BannerAdSlot
 import com.example.ui.screens.BronzeLeagueScreen
 import com.example.ui.screens.CloudRestoreDialog
 import com.example.ui.screens.ConsentScreen
@@ -39,12 +50,15 @@ import com.example.ui.screens.GameplayScreen
 import com.example.ui.screens.HintOfferDialog
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LegalTextDialog
+import com.example.ui.screens.LevelMapScreen
 import com.example.ui.screens.QuitConfirmDialog
 import com.example.ui.screens.ResultScreen
 import com.example.ui.screens.SettingsDialog
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ThemesDialog
 import com.example.ui.theme.ArrowFlowTheme
+import com.example.ui.theme.BoardThemes
+import com.example.ui.theme.CreamBackground
 
 class MainActivity : ComponentActivity() {
 
@@ -86,8 +100,36 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val cloudCandidate by viewModel.cloudCandidateLevel.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val strings = stringsForLanguage(saveData.languageCode)
     val snackbarHostState = remember { SnackbarHostState() }
+
+    fun shareResult(res: ResultUiState) {
+        val label = if (res.isDailyChallenge) strings.dailyChallenge else strings.levelLabel(res.levelNumber)
+        val shareText = "Arrow Out · $label\nScore: ${res.score} | ${res.stars}/3 Stars | Rank ${res.timeRank} (${res.accuracyPercent}% accuracy)"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(sendIntent, strings.shareResult))
+        }
+    }
+
+    fun openPlayStoreRating() {
+        val pkg = context.packageName
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))
+        runCatching {
+            context.startActivity(marketIntent)
+        }.onFailure {
+            runCatching {
+                context.startActivity(webIntent)
+            }.onFailure {
+                viewModel.showToast("Thank you for playing Arrow Out!")
+            }
+        }
+    }
 
     LaunchedEffect(toastMessage) {
         val msg = toastMessage ?: return@LaunchedEffect
@@ -99,7 +141,8 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
     BackHandler(enabled = screen != AppScreen.SPLASH && screen != AppScreen.CONSENT && screen != AppScreen.HOME) {
         when (screen) {
             AppScreen.GAMEPLAY -> viewModel.openModal(ActiveModal.QUIT_CONFIRM)
-            AppScreen.RESULT, AppScreen.DAILY_CHALLENGE, AppScreen.BRONZE_LEAGUE -> viewModel.navigateTo(AppScreen.HOME)
+            AppScreen.RESULT, AppScreen.DAILY_CHALLENGE, AppScreen.BRONZE_LEAGUE,
+            AppScreen.LEVEL_MAP, AppScreen.ACHIEVEMENTS -> viewModel.navigateTo(AppScreen.HOME)
             AppScreen.STREAK -> viewModel.continueFromStreakToResult()
             else -> Unit
         }
@@ -107,12 +150,23 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
 
     CompositionLocalProvider(LocalAppStrings provides strings) {
         ArrowFlowTheme(fontScale = saveData.fontSizeScale) {
+            val showBanner = screen == AppScreen.HOME || screen == AppScreen.GAMEPLAY
+            val bannerContainerBg = if (screen == AppScreen.GAMEPLAY) {
+                BoardThemes.byId(saveData.selectedThemeId).boardBg
+            } else {
+                CreamBackground
+            }
             Box(modifier = Modifier.fillMaxSize()) {
-                AnimatedContent(
-                    targetState = screen,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "screenTransition"
-                ) { current ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        AnimatedContent(
+                            targetState = screen,
+                            transitionSpec = {
+                                (fadeIn(tween(210)) + scaleIn(initialScale = 0.985f, animationSpec = tween(210))) togetherWith
+                                    fadeOut(tween(150))
+                            },
+                            label = "screenTransition"
+                        ) { current ->
                     when (current) {
                         AppScreen.SPLASH -> SplashScreen()
 
@@ -130,6 +184,9 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                             onOpenSettings = { viewModel.openModal(ActiveModal.SETTINGS) },
                             onOpenBronzeLeague = { viewModel.navigateTo(AppScreen.BRONZE_LEAGUE) },
                             onOpenDailyChallenge = { viewModel.navigateTo(AppScreen.DAILY_CHALLENGE) },
+                            onOpenLevelMap = { viewModel.navigateTo(AppScreen.LEVEL_MAP) },
+                            onOpenEndlessMode = { viewModel.startEndlessMode() },
+                            onOpenAchievements = { viewModel.navigateTo(AppScreen.ACHIEVEMENTS) },
                             onClaimDailyGift = { viewModel.claimDailyFreeBonus() },
                             onShowLockedToast = { viewModel.showToast(it) }
                         )
@@ -167,6 +224,7 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                                     onReplay = { viewModel.startLevel(r.levelNumber, r.isDailyChallenge) },
                                     onHome = { viewModel.navigateTo(AppScreen.HOME) },
                                     onDoubleCoinsAd = { viewModel.watchAdDoubleResultCoins() },
+                                    onShare = { shareResult(r) },
                                     onPlayStarPopSound = { viewModel.soundEngine.playStarPop() }
                                 )
                             }
@@ -188,6 +246,29 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                             saveData = saveData,
                             onBack = { viewModel.navigateTo(AppScreen.HOME) }
                         )
+
+                        AppScreen.LEVEL_MAP -> LevelMapScreen(
+                            saveData = saveData,
+                            onBack = { viewModel.navigateTo(AppScreen.HOME) },
+                            onPlayLevel = { lvl -> viewModel.startLevel(lvl, isDaily = false) }
+                        )
+
+                        AppScreen.ACHIEVEMENTS -> AchievementsScreen(
+                            saveData = saveData,
+                            onBack = { viewModel.navigateTo(AppScreen.HOME) }
+                        )
+                    }
+                    }
+                    }
+                    if (showBanner) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bannerContainerBg)
+                                .navigationBarsPadding()
+                        ) {
+                            BannerAdSlot(adsRemoved = false, adsManager = viewModel.adsManager)
+                        }
                     }
                 }
 
@@ -211,7 +292,7 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         onSelectLanguage = { viewModel.setLanguage(it) },
                         onOpenTerms = { viewModel.openModal(ActiveModal.TERMS) },
                         onOpenPrivacy = { viewModel.openModal(ActiveModal.PRIVACY) },
-                        onRateUs = { viewModel.showToast("Thank you for playing Arrow Flow!") },
+                        onRateUs = { openPlayStoreRating() },
                         onContactUs = { viewModel.showToast("support@arrowflow.example") },
                         onDismiss = { viewModel.closeModal() }
                     )
@@ -232,12 +313,12 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                     )
                     ActiveModal.TERMS -> LegalTextDialog(
                         title = strings.termsOfService,
-                        body = "Arrow Flow is provided for personal, non-commercial entertainment. Progress is stored locally on your device. In-app purchases and optional rewarded ads follow Google Play policies.",
+                        body = "Arrow Out is provided for personal entertainment. Puzzle progress is saved locally on your device. Advertising via Unity Ads and optional rewarded videos follow Google Play policies.",
                         onDismiss = { viewModel.closeModal() }
                     )
                     ActiveModal.PRIVACY -> LegalTextDialog(
                         title = strings.privacyPolicy,
-                        body = "Arrow Flow stores your puzzle progress and preferences locally on your device. Ad consent preferences are respected before initializing advertising SDKs.",
+                        body = "Arrow Out stores your levels, scores, stars, and preferences locally on your device without requiring an account. Advertising consent is confirmed before initializing Unity Ads.",
                         onDismiss = { viewModel.closeModal() }
                     )
                 }

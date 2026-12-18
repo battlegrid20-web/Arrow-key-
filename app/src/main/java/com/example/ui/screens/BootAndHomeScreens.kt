@@ -30,11 +30,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -61,8 +63,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -121,14 +125,30 @@ fun SplashScreen() {
     val syncProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        drawProgress.animateTo(1f, animationSpec = tween(950, easing = FastOutSlowInEasing))
-        syncProgress.animateTo(1f, animationSpec = tween(750))
+        drawProgress.animateTo(1f, animationSpec = tween(620, easing = FastOutSlowInEasing))
+        syncProgress.animateTo(1f, animationSpec = tween(420))
     }
+
+    val splashGradient = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xFFFAF2E6), CreamBackground, Color(0xFFEEE0CC))
+        )
+    }
+    val emblemStroke = remember { Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    val arrowHeadStroke = remember { Stroke(width = 13f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    val seg1 = remember { Path() }
+    val seg2 = remember { Path() }
+    val arrow1 = remember { Path() }
+    val arrow2 = remember { Path() }
+    val p1 = remember { Path() }
+    val p2 = remember { Path() }
+    val pm1 = remember { PathMeasure() }
+    val pm2 = remember { PathMeasure() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CreamBackground)
+            .background(splashGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(28.dp),
@@ -140,65 +160,49 @@ fun SplashScreen() {
         ) {
             Spacer(Modifier.weight(1f))
 
-            // Animated self-drawing Arrow Flow emblem
+            // Animated self-drawing Arrow Flow emblem (zero allocations per frame)
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = CreamSurface,
-                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, DividerWarm),
+                shadowElevation = 8.dp,
                 modifier = Modifier.size(124.dp)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize().padding(22.dp)) {
                     val w = size.width
                     val h = size.height
-                    val p1 = Path().apply {
-                        moveTo(w * 0.15f, h * 0.65f)
-                        lineTo(w * 0.15f, h * 0.22f)
-                        lineTo(w * 0.72f, h * 0.22f)
-                    }
-                    val p2 = Path().apply {
-                        moveTo(w * 0.85f, h * 0.38f)
-                        lineTo(w * 0.85f, h * 0.80f)
-                        lineTo(w * 0.28f, h * 0.80f)
-                    }
-                    val pm1 = PathMeasure().apply { setPath(p1, false) }
-                    val seg1 = Path()
+                    p1.rewind()
+                    p1.moveTo(w * 0.15f, h * 0.65f)
+                    p1.lineTo(w * 0.15f, h * 0.22f)
+                    p1.lineTo(w * 0.72f, h * 0.22f)
+
+                    p2.rewind()
+                    p2.moveTo(w * 0.85f, h * 0.38f)
+                    p2.lineTo(w * 0.85f, h * 0.80f)
+                    p2.lineTo(w * 0.28f, h * 0.80f)
+
+                    pm1.setPath(p1, false)
+                    seg1.rewind()
                     pm1.getSegment(0f, pm1.length * drawProgress.value, seg1, true)
-                    drawPath(
-                        seg1,
-                        color = ChocolateText,
-                        style = Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
+                    drawPath(seg1, color = ChocolateText, style = emblemStroke)
 
-                    val pm2 = PathMeasure().apply { setPath(p2, false) }
-                    val seg2 = Path()
+                    pm2.setPath(p2, false)
+                    seg2.rewind()
                     pm2.getSegment(0f, pm2.length * drawProgress.value, seg2, true)
-                    drawPath(
-                        seg2,
-                        color = CaramelPrimary,
-                        style = Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
+                    drawPath(seg2, color = CaramelPrimary, style = emblemStroke)
 
-                    if (drawProgress.value > 0.85f) {
-                        val arrow1 = Path().apply {
-                            moveTo(w * 0.60f, h * 0.10f)
-                            lineTo(w * 0.76f, h * 0.22f)
-                            lineTo(w * 0.60f, h * 0.34f)
-                        }
-                        drawPath(
-                            arrow1,
-                            color = ChocolateText,
-                            style = Stroke(width = 13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                        val arrow2 = Path().apply {
-                            moveTo(w * 0.40f, h * 0.68f)
-                            lineTo(w * 0.24f, h * 0.80f)
-                            lineTo(w * 0.40f, h * 0.92f)
-                        }
-                        drawPath(
-                            arrow2,
-                            color = CaramelPrimary,
-                            style = Stroke(width = 13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
+                    if (drawProgress.value > 0.82f) {
+                        arrow1.rewind()
+                        arrow1.moveTo(w * 0.60f, h * 0.10f)
+                        arrow1.lineTo(w * 0.76f, h * 0.22f)
+                        arrow1.lineTo(w * 0.60f, h * 0.34f)
+                        drawPath(arrow1, color = ChocolateText, style = arrowHeadStroke)
+
+                        arrow2.rewind()
+                        arrow2.moveTo(w * 0.40f, h * 0.68f)
+                        arrow2.lineTo(w * 0.24f, h * 0.80f)
+                        arrow2.lineTo(w * 0.40f, h * 0.92f)
+                        drawPath(arrow2, color = CaramelPrimary, style = arrowHeadStroke)
                     }
                 }
             }
@@ -369,6 +373,9 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenBronzeLeague: () -> Unit,
     onOpenDailyChallenge: () -> Unit,
+    onOpenLevelMap: () -> Unit = {},
+    onOpenEndlessMode: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
     onClaimDailyGift: () -> Unit,
     onShowLockedToast: (String) -> Unit
 ) {
@@ -378,12 +385,28 @@ fun HomeScreen(
     }
     val bonusClaimed = saveData.dailyBonusLastClaimedEpochDay == todayEpochDay
 
+    val homeGradient = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xFFFAF3E8), CreamBackground, Color(0xFFEDE0CD))
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CreamBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(homeGradient)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(CaramelSoft.copy(alpha = 0.48f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.27f),
+                        radius = size.width * 0.55f
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.27f),
+                    radius = size.width * 0.55f
+                )
+            }
+            .statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Top bar with Coins, Daily Gift, and Settings hex gear
@@ -479,18 +502,19 @@ fun HomeScreen(
         // Wordmark & minimalist arrow emblem
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = CreamSurface,
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(72.dp)
+                border = BorderStroke(1.5.dp, DividerWarm),
+                shadowElevation = 6.dp,
+                modifier = Modifier.size(80.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Image(
-                        painter = painterResource(id = R.drawable.arrow_flow_icon_1796646917502),
+                        painter = painterResource(id = R.drawable.arrow_out_icon),
                         contentDescription = strings.appName,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(22.dp)),
+                            .clip(RoundedCornerShape(24.dp)),
                         contentScale = ContentScale.Crop
                     )
                 }
@@ -529,6 +553,45 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             item {
+                val totalStars = saveData.bestStars.values.sum()
+                ModeCarouselCard(
+                    title = strings.levelMap,
+                    subtitle = if (totalStars > 0) "★ $totalStars · ${strings.levelLabel(saveData.currentLevel)}" else strings.levelLabel(saveData.currentLevel),
+                    icon = Icons.Filled.Map,
+                    accent = Color(0xFF4D7E5D),
+                    locked = false,
+                    testTag = "card_level_map",
+                    onClick = onOpenLevelMap
+                )
+            }
+            item {
+                val endlessSub = if (saveData.bestEndlessStreak > 0) {
+                    "${strings.bestEndlessLabel(saveData.bestEndlessStreak)} · ∞"
+                } else {
+                    strings.unlimitedLevelsBadge
+                }
+                ModeCarouselCard(
+                    title = strings.endlessMode,
+                    subtitle = endlessSub,
+                    icon = Icons.Filled.AllInclusive,
+                    accent = Color(0xFF3A7CA5),
+                    locked = false,
+                    testTag = "card_endless_mode",
+                    onClick = onOpenEndlessMode
+                )
+            }
+            item {
+                ModeCarouselCard(
+                    title = strings.achievements,
+                    subtitle = strings.unlockedCountLabel(saveData.unlockedAchievements.size, 10),
+                    icon = Icons.Filled.MilitaryTech,
+                    accent = GoldStar,
+                    locked = false,
+                    testTag = "card_achievements",
+                    onClick = onOpenAchievements
+                )
+            }
+            item {
                 ModeCarouselCard(
                     title = strings.bronzeLeague,
                     subtitle = if (leagueUnlocked) "${saveData.leagueScore} pts" else strings.unlockLevel(11),
@@ -554,17 +617,6 @@ fun HomeScreen(
                         if (dailyUnlocked) onOpenDailyChallenge()
                         else onShowLockedToast(strings.unlockLevel(20))
                     }
-                )
-            }
-            item {
-                ModeCarouselCard(
-                    title = strings.zenMarathon,
-                    subtitle = strings.levelLabel(saveData.currentLevel),
-                    icon = Icons.Filled.GridView,
-                    accent = Color(0xFF4D7E5D),
-                    locked = false,
-                    testTag = "card_classic_mode",
-                    onClick = onPlayClick
                 )
             }
         }
@@ -603,11 +655,8 @@ fun HomeScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
         }
-
-        // Bottom banner ad reserved safe space
-        BannerAdSlot(adsRemoved = false, adsManager = adsManager)
     }
 }
 
@@ -799,7 +848,7 @@ fun BannerAdSlot(
         Box(contentAlignment = Alignment.Center) {
             if (!bannerLoaded) {
                 Text(
-                    text = "Arrow Flow",
+                    text = LocalAppStrings.current.appName,
                     style = MaterialTheme.typography.labelSmall,
                     color = ChocolateMuted.copy(alpha = 0.55f),
                     fontSize = 11.sp

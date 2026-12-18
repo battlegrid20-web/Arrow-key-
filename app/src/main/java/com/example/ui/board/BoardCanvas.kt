@@ -1,12 +1,13 @@
 package com.example.ui.board
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,14 +21,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -40,11 +40,13 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.example.board.ArrowPath
+import com.example.board.Cell
 import com.example.board.LevelData
 import com.example.ui.theme.BoardThemePalette
 import com.example.ui.theme.CoralError
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.HintBlue
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -54,10 +56,36 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+private val SnakeExitEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val WING_ANGLE = 0.56f
+
 data class ExitingPathAnim(
     val path: ArrowPath,
     val progress: Animatable<Float, *> = Animatable(0f)
 )
+
+private class PreparedArrowGeom(
+    val path: ArrowPath,
+    val cosAngle: Float,
+    val sinAngle: Float,
+    val leftWingCos: Float,
+    val leftWingSin: Float,
+    val rightWingCos: Float,
+    val rightWingSin: Float
+)
+
+private fun prepareArrowGeom(path: ArrowPath): PreparedArrowGeom {
+    val angle = atan2(path.headDir.dy.toFloat(), path.headDir.dx.toFloat())
+    return PreparedArrowGeom(
+        path = path,
+        cosAngle = cos(angle),
+        sinAngle = sin(angle),
+        leftWingCos = cos(angle - WING_ANGLE),
+        leftWingSin = sin(angle - WING_ANGLE),
+        rightWingCos = cos(angle + WING_ANGLE),
+        rightWingSin = sin(angle + WING_ANGLE)
+    )
+}
 
 @Composable
 fun BoardCanvas(
@@ -76,51 +104,102 @@ fun BoardCanvas(
     onUserZoomOrPan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var zoom by remember(level.levelNumber) { mutableFloatStateOf(1f) }
-    var panOffset by remember(level.levelNumber) { mutableStateOf(Offset.Zero) }
+    val coroutineScope = rememberCoroutineScope()
+    val zoomAnim = remember(level.levelNumber) { Animatable(1f) }
+    val panAnim = remember(level.levelNumber) { Animatable(Offset.Zero, Offset.VectorConverter) }
 
     LaunchedEffect(resetCameraSignal) {
         if (resetCameraSignal > 0) {
-            zoom = 1f
-            panOffset = Offset.Zero
+            launch {
+                zoomAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+            launch {
+                panAnim.animateTo(
+                    targetValue = Offset.Zero,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
         }
     }
 
-    // Animate exiting snakes smoothly
+    // Animate exiting snakes smoothly with ease-out curve
     exitingPaths.values.forEach { anim ->
         LaunchedEffect(anim.path.id) {
             if (anim.progress.value == 0f) {
                 anim.progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 420, easing = FastOutLinearInEasing)
+                    animationSpec = tween(durationMillis = 390, easing = SnakeExitEasing)
                 )
             }
         }
     }
 
     // Shake animation for blocked tap
-    val shakeAnim = remember { Animatable(0f) }
+    val shakeAnim = remember { Animatable(1f) }
     LaunchedEffect(shakingPathId, shakingNonce) {
         if (shakingPathId != null) {
             shakeAnim.snapTo(0f)
             shakeAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = LinearEasing)
+                animationSpec = tween(durationMillis = 340, easing = LinearEasing)
             )
         }
     }
 
-    // Hint pulse
-    val infiniteTransition = rememberInfiniteTransition(label = "hintPulse")
-    val hintPulse by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(650),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hintAlpha"
-    )
+    // Hint pulse ONLY runs while a hint is actively displayed (zero idle frame redraws!)
+    val hintPulseAnim = remember { Animatable(0.45f) }
+    LaunchedEffect(hintPathId) {
+        if (hintPathId != null) {
+            hintPulseAnim.snapTo(0.35f)
+            hintPulseAnim.animateTo(
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(620),
+                    repeatMode = RepeatMode.Reverse
+                )
+            )
+        } else {
+            hintPulseAnim.snapTo(0.45f)
+        }
+    }
+
+    // Precompute trig & grid cell lists only when activePaths / level changes
+    val preparedActivePaths = remember(activePaths) {
+        activePaths.map { prepareArrowGeom(it) }
+    }
+    val insideMaskCells = remember(level.levelNumber) {
+        buildList {
+            for (y in 0 until level.height) {
+                for (x in 0 until level.width) {
+                    if (level.mask[y][x]) add(Cell(x, y))
+                }
+            }
+        }
+    }
+    val outsideMaskCells = remember(level.levelNumber) {
+        buildList {
+            for (y in 0 until level.height) {
+                for (x in 0 until level.width) {
+                    if (!level.mask[y][x]) add(Cell(x, y))
+                }
+            }
+        }
+    }
+
+    // Reusable objects to avoid per-frame GC allocations inside DrawScope
+    val reusableBodyPath = remember { Path() }
+    val reusableHeadPath = remember { Path() }
+    val reusableSliceBuffer = remember { ArrayList<FPoint>(24) }
+    val reusableCumDist = remember { FloatArray(64) }
 
     val currentActivePaths by rememberUpdatedState(activePaths)
     val currentOnPathTapped by rememberUpdatedState(onPathTapped)
@@ -173,13 +252,18 @@ fun BoardCanvas(
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
-                                val newZoom = (zoom * zoomChange).coerceIn(0.75f, 3.6f)
-                                val scaleRatio = newZoom / zoom
+                                val currentZ = zoomAnim.value
+                                val currentPan = panAnim.value
+                                val newZoom = (currentZ * zoomChange).coerceIn(0.75f, 3.6f)
+                                val scaleRatio = newZoom / currentZ
                                 val center = Offset(widthPx / 2f, heightPx / 2f)
-                                val adjustedPan = (panOffset + panChange) * scaleRatio +
+                                val adjustedPan = (currentPan + panChange) * scaleRatio +
                                     (centroid - center) * (1f - scaleRatio)
-                                zoom = newZoom
-                                panOffset = clampPan(adjustedPan, newZoom)
+                                val clampedPan = clampPan(adjustedPan, newZoom)
+                                coroutineScope.launch {
+                                    zoomAnim.snapTo(newZoom)
+                                    panAnim.snapTo(clampedPan)
+                                }
                                 currentOnZoomOrPan()
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             } else if (pressed.size == 1) {
@@ -188,16 +272,21 @@ fun BoardCanvas(
                                 lastPos = change.position
                                 totalDrag += delta.getDistance()
                                 if (totalDrag > touchSlop && !wasMultiTouch) {
-                                    panOffset = clampPan(panOffset + delta, zoom)
+                                    val clamped = clampPan(panAnim.value + delta, zoomAnim.value)
+                                    coroutineScope.launch {
+                                        panAnim.snapTo(clamped)
+                                    }
                                     currentOnZoomOrPan()
                                     change.consume()
                                 }
                             } else {
                                 // All fingers lifted
                                 if (!wasMultiTouch && totalDrag <= touchSlop) {
-                                    val cellSize = baseCellSize * zoom
-                                    val boardLeft = widthPx / 2f - (level.width * cellSize) / 2f + panOffset.x
-                                    val boardTop = heightPx / 2f - (level.height * cellSize) / 2f + panOffset.y
+                                    val z = zoomAnim.value
+                                    val pan = panAnim.value
+                                    val cellSize = baseCellSize * z
+                                    val boardLeft = widthPx / 2f - (level.width * cellSize) / 2f + pan.x
+                                    val boardTop = heightPx / 2f - (level.height * cellSize) / 2f + pan.y
                                     val gx = (downPos.x - boardLeft) / cellSize - 0.5f
                                     val gy = (downPos.y - boardTop) / cellSize - 0.5f
                                     val hit = findNearestPath(gx, gy, currentActivePaths, maxDist = 0.62f)
@@ -211,55 +300,126 @@ fun BoardCanvas(
                     }
                 }
         ) {
-            val cellSize = baseCellSize * zoom
-            val boardLeft = size.width / 2f - (level.width * cellSize) / 2f + panOffset.x
-            val boardTop = size.height / 2f - (level.height * cellSize) / 2f + panOffset.y
+            val z = zoomAnim.value
+            val pan = panAnim.value
+            val cellSize = baseCellSize * z
+            val boardLeft = size.width / 2f - (level.width * cellSize) / 2f + pan.x
+            val boardTop = size.height / 2f - (level.height * cellSize) / 2f + pan.y
 
-            fun cellCenter(cx: Float, cy: Float): Offset = Offset(
-                x = boardLeft + (cx + 0.5f) * cellSize,
-                y = boardTop + (cy + 0.5f) * cellSize
-            )
+            // 1. Subtle silhouette tray pads behind mask cells for visual depth
+            val padInset = cellSize * 0.08f
+            val padSize = Size(cellSize - padInset * 2f, cellSize - padInset * 2f)
+            val padRadius = CornerRadius(cellSize * 0.24f, cellSize * 0.24f)
+            val trayColor = theme.dotColor.copy(alpha = 0.16f)
+            for (i in insideMaskCells.indices) {
+                val c = insideMaskCells[i]
+                drawRoundRect(
+                    color = trayColor,
+                    topLeft = Offset(boardLeft + c.x * cellSize + padInset, boardTop + c.y * cellSize + padInset),
+                    size = padSize,
+                    cornerRadius = padRadius
+                )
+            }
 
-            // 1. Faint lattice dots
+            // 2. Faint lattice dots
             if (gridVisible) {
                 val dotRadius = (cellSize * 0.085f).coerceIn(1.8f, 5.5f)
-                for (y in 0 until level.height) {
-                    for (x in 0 until level.width) {
-                        val inside = level.mask[y][x]
-                        drawCircle(
-                            color = if (inside) theme.dotColor else theme.dotColor.copy(alpha = 0.25f),
-                            radius = if (inside) dotRadius else dotRadius * 0.65f,
-                            center = cellCenter(x.toFloat(), y.toFloat())
+                val outsideRadius = dotRadius * 0.65f
+                val outsideDotColor = theme.dotColor.copy(alpha = 0.25f)
+                for (i in insideMaskCells.indices) {
+                    val c = insideMaskCells[i]
+                    drawCircle(
+                        color = theme.dotColor,
+                        radius = dotRadius,
+                        center = Offset(
+                            boardLeft + (c.x + 0.5f) * cellSize,
+                            boardTop + (c.y + 0.5f) * cellSize
                         )
-                    }
+                    )
+                }
+                for (i in outsideMaskCells.indices) {
+                    val c = outsideMaskCells[i]
+                    drawCircle(
+                        color = outsideDotColor,
+                        radius = outsideRadius,
+                        center = Offset(
+                            boardLeft + (c.x + 0.5f) * cellSize,
+                            boardTop + (c.y + 0.5f) * cellSize
+                        )
+                    )
                 }
             }
 
             val baseStroke = (cellSize * 0.22f * lineThicknessScale).coerceIn(3f, 22f)
+            val bodyStroke = Stroke(width = baseStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val headStroke = Stroke(width = baseStroke * 0.95f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val shadowStroke = Stroke(width = baseStroke * 1.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val dashEffect = if (colorBlindMode) {
+                PathEffect.dashPathEffect(floatArrayOf(baseStroke * 1.4f, baseStroke * 0.9f), 0f)
+            } else null
+            val dashedBodyStroke = if (dashEffect != null) {
+                Stroke(width = baseStroke, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dashEffect)
+            } else bodyStroke
 
-            // 2. Active paths
-            for (path in activePaths) {
-                val isShaking = path.id == shakingPathId && shakeAnim.value < 1f
+            val shadowColor = Color.Black.copy(alpha = if (theme.id == "midnight_ink") 0.30f else 0.08f)
+            val shadowOffsetY = baseStroke * 0.26f
+            val shakeProgress = shakeAnim.value
+            val hintAlpha = if (hintPathId != null) 0.35f + 0.45f * hintPulseAnim.value else 0f
+
+            // 3. Active paths (zero allocation draw loop)
+            for (idx in preparedActivePaths.indices) {
+                val geom = preparedActivePaths[idx]
+                val path = geom.path
+                val isShaking = path.id == shakingPathId && shakeProgress < 1f
                 val isHinted = path.id == hintPathId
-                val shakeOffset = if (isShaking) {
-                    val wave = sin(shakeAnim.value * 3f * 2f * PI.toFloat()) * (1f - shakeAnim.value)
-                    val amp = cellSize * 0.16f
-                    Offset(
-                        x = if (path.headDir.dx == 0) wave * amp else 0f,
-                        y = if (path.headDir.dy == 0) wave * amp else 0f
-                    )
-                } else Offset.Zero
 
-                val points = path.cells.map { cellCenter(it.x.toFloat(), it.y.toFloat()) + shakeOffset }
+                val shakeX: Float
+                val shakeY: Float
+                if (isShaking) {
+                    val wave = sin(shakeProgress * 3f * 2f * PI.toFloat()) * (1f - shakeProgress)
+                    val amp = cellSize * 0.16f
+                    shakeX = if (path.headDir.dx == 0) wave * amp else 0f
+                    shakeY = if (path.headDir.dy == 0) wave * amp else 0f
+                } else {
+                    shakeX = 0f
+                    shakeY = 0f
+                }
+
+                // Soft depth shadow beneath resting paths
+                if (!isShaking && !isHinted) {
+                    drawArrowFromCells(
+                        cells = path.cells,
+                        geom = geom,
+                        boardLeft = boardLeft + shakeX,
+                        boardTop = boardTop + shakeY + shadowOffsetY,
+                        cellSize = cellSize,
+                        color = shadowColor,
+                        bodyStroke = shadowStroke,
+                        headStroke = shadowStroke,
+                        dotRadius = baseStroke * 0.58f,
+                        bodyPath = reusableBodyPath,
+                        headPath = reusableHeadPath
+                    )
+                }
 
                 if (isHinted) {
-                    drawArrowPolyline(
-                        points = points,
-                        headDirAngle = angleFor(path.headDir.dx, path.headDir.dy),
-                        color = HintBlue.copy(alpha = 0.35f + 0.45f * hintPulse),
-                        strokeWidth = baseStroke * 2.15f,
+                    val hintGlowStroke = Stroke(
+                        width = baseStroke * 2.15f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                    drawArrowFromCells(
+                        cells = path.cells,
+                        geom = geom,
+                        boardLeft = boardLeft + shakeX,
+                        boardTop = boardTop + shakeY,
                         cellSize = cellSize,
-                        dashed = false
+                        color = HintBlue.copy(alpha = hintAlpha),
+                        bodyStroke = hintGlowStroke,
+                        headStroke = hintGlowStroke,
+                        dotRadius = baseStroke * 0.9f,
+                        bodyPath = reusableBodyPath,
+                        headPath = reusableHeadPath
                     )
                 }
 
@@ -269,183 +429,282 @@ fun BoardCanvas(
                     else -> theme.pathColor
                 }
 
-                drawArrowPolyline(
-                    points = points,
-                    headDirAngle = angleFor(path.headDir.dx, path.headDir.dy),
-                    color = strokeColor,
-                    strokeWidth = baseStroke,
+                val activeBodyStroke = if (colorBlindMode && isShaking) dashedBodyStroke else bodyStroke
+                drawArrowFromCells(
+                    cells = path.cells,
+                    geom = geom,
+                    boardLeft = boardLeft + shakeX,
+                    boardTop = boardTop + shakeY,
                     cellSize = cellSize,
-                    dashed = colorBlindMode && isShaking
+                    color = strokeColor,
+                    bodyStroke = activeBodyStroke,
+                    headStroke = headStroke,
+                    dotRadius = baseStroke * 0.55f,
+                    bodyPath = reusableBodyPath,
+                    headPath = reusableHeadPath
                 )
 
-                if (colorBlindMode && isHinted) {
-                    drawArrowPolyline(
-                        points = points,
-                        headDirAngle = angleFor(path.headDir.dx, path.headDir.dy),
-                        color = Color.White.copy(alpha = 0.85f),
-                        strokeWidth = baseStroke * 0.38f,
+                if (colorBlindMode && isHinted && dashEffect != null) {
+                    val cbStroke = Stroke(
+                        width = baseStroke * 0.38f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = dashEffect
+                    )
+                    drawArrowFromCells(
+                        cells = path.cells,
+                        geom = geom,
+                        boardLeft = boardLeft + shakeX,
+                        boardTop = boardTop + shakeY,
                         cellSize = cellSize,
-                        dashed = true
+                        color = Color.White.copy(alpha = 0.85f),
+                        bodyStroke = cbStroke,
+                        headStroke = cbStroke,
+                        dotRadius = baseStroke * 0.25f,
+                        bodyPath = reusableBodyPath,
+                        headPath = reusableHeadPath
                     )
                 }
             }
 
-            // 3. Exiting green snake animations
+            // 4. Exiting green snake animations
             for (anim in exitingPaths.values) {
                 val p = anim.progress.value
                 if (p >= 1f) continue
                 val exitCells = max(level.width, level.height) + 4
-                val slicedPoints = computeSnakeSlice(
+                computeSnakeSliceInto(
                     path = anim.path,
                     progress = p,
-                    exitDistanceCells = exitCells.toFloat()
-                ).map { cellCenter(it.x, it.y) }
+                    exitDistanceCells = exitCells.toFloat(),
+                    out = reusableSliceBuffer,
+                    cumDistBuffer = reusableCumDist
+                )
+                if (reusableSliceBuffer.isEmpty()) continue
 
-                if (slicedPoints.size >= 2 || anim.path.cells.size == 1) {
-                    val drawPts = if (slicedPoints.size == 1) {
-                        val pt = slicedPoints.first()
-                        listOf(pt - Offset(anim.path.headDir.dx * cellSize * 0.2f, anim.path.headDir.dy * cellSize * 0.2f), pt)
-                    } else slicedPoints
+                val geom = prepareArrowGeom(anim.path)
+                val alpha = (1f - (p - 0.7f).coerceAtLeast(0f) / 0.3f).coerceIn(0f, 1f)
+                val exitGlowStroke = Stroke(
+                    width = baseStroke * 1.75f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                drawArrowFromFPoints(
+                    points = reusableSliceBuffer,
+                    geom = geom,
+                    boardLeft = boardLeft,
+                    boardTop = boardTop,
+                    cellSize = cellSize,
+                    color = EmeraldSuccess.copy(alpha = 0.22f * alpha),
+                    bodyStroke = exitGlowStroke,
+                    headStroke = exitGlowStroke,
+                    bodyPath = reusableBodyPath,
+                    headPath = reusableHeadPath
+                )
 
-                    drawArrowPolyline(
-                        points = drawPts,
-                        headDirAngle = angleFor(anim.path.headDir.dx, anim.path.headDir.dy),
-                        color = EmeraldSuccess,
-                        strokeWidth = baseStroke,
-                        cellSize = cellSize,
-                        dashed = colorBlindMode
-                    )
-                }
+                val exitStroke = if (colorBlindMode) dashedBodyStroke else bodyStroke
+                drawArrowFromFPoints(
+                    points = reusableSliceBuffer,
+                    geom = geom,
+                    boardLeft = boardLeft,
+                    boardTop = boardTop,
+                    cellSize = cellSize,
+                    color = EmeraldSuccess.copy(alpha = alpha),
+                    bodyStroke = exitStroke,
+                    headStroke = headStroke,
+                    bodyPath = reusableBodyPath,
+                    headPath = reusableHeadPath
+                )
             }
         }
     }
 }
 
-private fun angleFor(dx: Int, dy: Int): Float = atan2(dy.toFloat(), dx.toFloat())
-
-private fun DrawScope.drawArrowPolyline(
-    points: List<Offset>,
-    headDirAngle: Float,
-    color: Color,
-    strokeWidth: Float,
+private fun DrawScope.drawArrowFromCells(
+    cells: List<Cell>,
+    geom: PreparedArrowGeom,
+    boardLeft: Float,
+    boardTop: Float,
     cellSize: Float,
-    dashed: Boolean
+    color: Color,
+    bodyStroke: Stroke,
+    headStroke: Stroke,
+    dotRadius: Float,
+    bodyPath: Path,
+    headPath: Path
 ) {
-    if (points.isEmpty()) return
+    if (cells.isEmpty()) return
 
-    val headTip = points.last()
-    val headShift = cellSize * 0.16f
-    val tipPoint = Offset(
-        x = headTip.x + cos(headDirAngle) * headShift,
-        y = headTip.y + sin(headDirAngle) * headShift
-    )
-
-    val pathEffect = if (dashed) {
-        PathEffect.dashPathEffect(floatArrayOf(strokeWidth * 1.4f, strokeWidth * 0.9f), 0f)
-    } else null
-
-    if (points.size >= 2) {
-        val bodyPath = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            for (i in 1 until points.size) {
-                lineTo(points[i].x, points[i].y)
-            }
+    if (cells.size >= 2) {
+        bodyPath.rewind()
+        val first = cells[0]
+        bodyPath.moveTo(
+            boardLeft + (first.x + 0.5f) * cellSize,
+            boardTop + (first.y + 0.5f) * cellSize
+        )
+        for (i in 1 until cells.size) {
+            val c = cells[i]
+            bodyPath.lineTo(
+                boardLeft + (c.x + 0.5f) * cellSize,
+                boardTop + (c.y + 0.5f) * cellSize
+            )
         }
-        drawPath(
-            path = bodyPath,
+        drawPath(path = bodyPath, color = color, style = bodyStroke)
+    } else {
+        val c = cells[0]
+        drawCircle(
             color = color,
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-                pathEffect = pathEffect
+            radius = dotRadius,
+            center = Offset(
+                boardLeft + (c.x + 0.5f) * cellSize,
+                boardTop + (c.y + 0.5f) * cellSize
             )
         )
-    } else {
-        drawCircle(color = color, radius = strokeWidth * 0.55f, center = points[0])
     }
 
-    // Draw crisp rounded chevron/triangle arrowhead at tipPoint
-    val arrowLen = max(strokeWidth * 1.55f, cellSize * 0.34f)
-    val wingAngle = 0.56f
-    val leftWing = Offset(
-        x = tipPoint.x - cos(headDirAngle - wingAngle) * arrowLen,
-        y = tipPoint.y - sin(headDirAngle - wingAngle) * arrowLen
-    )
-    val rightWing = Offset(
-        x = tipPoint.x - cos(headDirAngle + wingAngle) * arrowLen,
-        y = tipPoint.y - sin(headDirAngle + wingAngle) * arrowLen
-    )
-
-    val headPath = Path().apply {
-        moveTo(leftWing.x, leftWing.y)
-        lineTo(tipPoint.x, tipPoint.y)
-        lineTo(rightWing.x, rightWing.y)
-    }
-    drawPath(
-        path = headPath,
+    val last = cells[cells.lastIndex]
+    val headCenterX = boardLeft + (last.x + 0.5f) * cellSize
+    val headCenterY = boardTop + (last.y + 0.5f) * cellSize
+    drawChevronHead(
+        headCenterX = headCenterX,
+        headCenterY = headCenterY,
+        geom = geom,
+        cellSize = cellSize,
+        baseStroke = bodyStroke.width,
         color = color,
-        style = Stroke(
-            width = strokeWidth * 0.95f,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
+        headStroke = headStroke,
+        headPath = headPath
     )
+}
+
+private fun DrawScope.drawArrowFromFPoints(
+    points: List<FPoint>,
+    geom: PreparedArrowGeom,
+    boardLeft: Float,
+    boardTop: Float,
+    cellSize: Float,
+    color: Color,
+    bodyStroke: Stroke,
+    headStroke: Stroke,
+    bodyPath: Path,
+    headPath: Path
+) {
+    if (points.isEmpty()) return
+    if (points.size >= 2) {
+        bodyPath.rewind()
+        bodyPath.moveTo(
+            boardLeft + (points[0].x + 0.5f) * cellSize,
+            boardTop + (points[0].y + 0.5f) * cellSize
+        )
+        for (i in 1 until points.size) {
+            bodyPath.lineTo(
+                boardLeft + (points[i].x + 0.5f) * cellSize,
+                boardTop + (points[i].y + 0.5f) * cellSize
+            )
+        }
+        drawPath(path = bodyPath, color = color, style = bodyStroke)
+    } else {
+        val pt = points[0]
+        bodyPath.rewind()
+        val px = boardLeft + (pt.x + 0.5f) * cellSize
+        val py = boardTop + (pt.y + 0.5f) * cellSize
+        bodyPath.moveTo(px - geom.path.headDir.dx * cellSize * 0.2f, py - geom.path.headDir.dy * cellSize * 0.2f)
+        bodyPath.lineTo(px, py)
+        drawPath(path = bodyPath, color = color, style = bodyStroke)
+    }
+
+    val last = points[points.lastIndex]
+    drawChevronHead(
+        headCenterX = boardLeft + (last.x + 0.5f) * cellSize,
+        headCenterY = boardTop + (last.y + 0.5f) * cellSize,
+        geom = geom,
+        cellSize = cellSize,
+        baseStroke = bodyStroke.width,
+        color = color,
+        headStroke = headStroke,
+        headPath = headPath
+    )
+}
+
+private fun DrawScope.drawChevronHead(
+    headCenterX: Float,
+    headCenterY: Float,
+    geom: PreparedArrowGeom,
+    cellSize: Float,
+    baseStroke: Float,
+    color: Color,
+    headStroke: Stroke,
+    headPath: Path
+) {
+    val headShift = cellSize * 0.16f
+    val tipX = headCenterX + geom.cosAngle * headShift
+    val tipY = headCenterY + geom.sinAngle * headShift
+    val arrowLen = max(baseStroke * 1.55f, cellSize * 0.34f)
+
+    headPath.rewind()
+    headPath.moveTo(tipX - geom.leftWingCos * arrowLen, tipY - geom.leftWingSin * arrowLen)
+    headPath.lineTo(tipX, tipY)
+    headPath.lineTo(tipX - geom.rightWingCos * arrowLen, tipY - geom.rightWingSin * arrowLen)
+    drawPath(path = headPath, color = color, style = headStroke)
 }
 
 private data class FPoint(val x: Float, val y: Float)
 
-private fun computeSnakeSlice(
+private fun computeSnakeSliceInto(
     path: ArrowPath,
     progress: Float,
-    exitDistanceCells: Float
-): List<FPoint> {
-    val poly = ArrayList<FPoint>(path.cells.size + 1)
-    for (c in path.cells) {
-        poly.add(FPoint(c.x.toFloat(), c.y.toFloat()))
-    }
-    val head = path.head
-    poly.add(
-        FPoint(
-            head.x + path.headDir.dx * exitDistanceCells,
-            head.y + path.headDir.dy * exitDistanceCells
-        )
-    )
+    exitDistanceCells: Float,
+    out: ArrayList<FPoint>,
+    cumDistBuffer: FloatArray
+) {
+    out.clear()
+    val cellCount = path.cells.size
+    val totalPts = cellCount + 1
 
-    val cumDist = FloatArray(poly.size)
-    for (i in 1 until poly.size) {
-        cumDist[i] = cumDist[i - 1] + hypot(poly[i].x - poly[i - 1].x, poly[i].y - poly[i - 1].y)
+    // Fallback to temporary array if an unusually huge snake exceeds 64 vertices
+    val cumDist = if (totalPts <= cumDistBuffer.size) cumDistBuffer else FloatArray(totalPts)
+
+    fun ptX(i: Int): Float = if (i < cellCount) path.cells[i].x.toFloat() else {
+        path.head.x + path.headDir.dx * exitDistanceCells
+    }
+    fun ptY(i: Int): Float = if (i < cellCount) path.cells[i].y.toFloat() else {
+        path.head.y + path.headDir.dy * exitDistanceCells
     }
 
-    val bodyLen = max(0.35f, (path.cells.size - 1).toFloat())
+    cumDist[0] = 0f
+    for (i in 1 until totalPts) {
+        cumDist[i] = cumDist[i - 1] + hypot(ptX(i) - ptX(i - 1), ptY(i) - ptY(i - 1))
+    }
+
+    val maxDist = cumDist[totalPts - 1]
+    val bodyLen = max(0.35f, (cellCount - 1).toFloat())
     val travel = progress * exitDistanceCells
     val startS = travel
     val endS = travel + bodyLen
 
     fun sampleAt(s: Float): FPoint {
-        val clamped = s.coerceIn(0f, cumDist.last())
-        for (i in 1 until poly.size) {
-            if (clamped <= cumDist[i] || i == poly.lastIndex) {
+        val clamped = s.coerceIn(0f, maxDist)
+        for (i in 1 until totalPts) {
+            if (clamped <= cumDist[i] || i == totalPts - 1) {
                 val segLen = max(0.0001f, cumDist[i] - cumDist[i - 1])
                 val t = ((clamped - cumDist[i - 1]) / segLen).coerceIn(0f, 1f)
+                val x0 = ptX(i - 1)
+                val y0 = ptY(i - 1)
                 return FPoint(
-                    poly[i - 1].x + (poly[i].x - poly[i - 1].x) * t,
-                    poly[i - 1].y + (poly[i].y - poly[i - 1].y) * t
+                    x0 + (ptX(i) - x0) * t,
+                    y0 + (ptY(i) - y0) * t
                 )
             }
         }
-        return poly.last()
+        return FPoint(ptX(totalPts - 1), ptY(totalPts - 1))
     }
 
-    val result = ArrayList<FPoint>()
-    result.add(sampleAt(startS))
-    for (i in 1 until poly.size - 1) {
+    out.add(sampleAt(startS))
+    for (i in 1 until totalPts - 1) {
         if (cumDist[i] > startS && cumDist[i] < endS) {
-            result.add(poly[i])
+            out.add(FPoint(ptX(i), ptY(i)))
         }
     }
-    result.add(sampleAt(endS))
-    return result
+    out.add(sampleAt(endS))
 }
 
 private fun findNearestPath(

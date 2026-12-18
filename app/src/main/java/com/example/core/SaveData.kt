@@ -29,7 +29,13 @@ data class SaveData(
     val dailyChallengeCompletedDates: Set<String> = emptySet(),
     val dailyBonusLastClaimedEpochDay: Long = -1L,
     val leagueScore: Int = 0,
-    val cloudPromptDismissedForLevel: Int = 0
+    val cloudPromptDismissedForLevel: Int = 0,
+    val unlockedAchievements: Set<String> = emptySet(),
+    val bestCombo: Int = 0,
+    val flawlessClears: Int = 0,
+    val sRankClears: Int = 0,
+    val hardLevelsCleared: Int = 0,
+    val bestEndlessStreak: Int = 0
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -40,6 +46,7 @@ object EconomyConfig {
     const val COINS_PER_NORMAL_LEVEL = 25
     const val COINS_PER_HARD_LEVEL = 45
     const val COINS_PER_DAILY_CHALLENGE = 80
+    const val COINS_PER_ENDLESS_STAGE = 30
     const val HINT_PACK_COST_COINS = 60
     const val HINT_PACK_SIZE = 3
     const val THEME_UNLOCK_COST_COINS = 120

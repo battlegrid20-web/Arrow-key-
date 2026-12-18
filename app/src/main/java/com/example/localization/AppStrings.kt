@@ -79,14 +79,29 @@ data class AppStrings(
     val buyHintsCoins: (Int, Int) -> String,
     val dailyChallengeComplete: String,
     val leagueLeaderboard: String,
-    val youLabel: String
+    val youLabel: String,
+    val levelMap: String,
+    val achievements: String,
+    val totalStarsLabel: String,
+    val comboLabel: (Int) -> String,
+    val bestComboLabel: String,
+    val shareResult: String,
+    val tapLevelToPlay: String,
+    val unlockedCountLabel: (Int, Int) -> String,
+    val achievementUnlockedToast: (String, Int) -> String,
+    val levelsClearedLabel: String,
+    val endlessMode: String,
+    val endlessStageLabel: (Int) -> String,
+    val unlimitedLevelsBadge: String,
+    val bestEndlessLabel: (Int) -> String,
+    val endlessStageClearedToast: (Int, Int) -> String
 )
 
 val EnglishStrings = AppStrings(
-    appName = "Arrow Flow",
+    appName = "Arrow Out",
     splashQuote = "\"Play for 30 minutes daily, you'll sleep better and soundly.\"",
     splashSyncing = "Syncing… Please wait while we save your progress.",
-    welcomeTitle = "Welcome to Arrow Flow!",
+    welcomeTitle = "Welcome to Arrow Out!",
     consentBody = "Please read and accept our Terms of Service and Privacy Policy to continue.",
     termsOfService = "Terms of Service",
     privacyPolicy = "Privacy Policy",
@@ -159,14 +174,29 @@ val EnglishStrings = AppStrings(
     buyHintsCoins = { count, cost -> "+$count Hints ($cost Coins)" },
     dailyChallengeComplete = "Daily Puzzle Solved!",
     leagueLeaderboard = "Weekly Standings",
-    youLabel = "You"
+    youLabel = "You",
+    levelMap = "Level Map",
+    achievements = "Achievements",
+    totalStarsLabel = "Total Stars",
+    comboLabel = { "×$it Combo" },
+    bestComboLabel = "Best Combo",
+    shareResult = "Share",
+    tapLevelToPlay = "Tap any unlocked level to replay for 3 stars",
+    unlockedCountLabel = { done, total -> "$done / $total Unlocked" },
+    achievementUnlockedToast = { name, coins -> "Achievement Unlocked: $name (+$coins Coins)" },
+    levelsClearedLabel = "Cleared",
+    endlessMode = "Endless Mode",
+    endlessStageLabel = { "Endless #$it · ∞" },
+    unlimitedLevelsBadge = "∞ Unlimited",
+    bestEndlessLabel = { "Best: #$it" },
+    endlessStageClearedToast = { stage, coins -> "Board #$stage cleared! +$coins Coins" }
 )
 
 val HindiStrings = AppStrings(
-    appName = "Arrow Flow",
+    appName = "Arrow Out",
     splashQuote = "\"रोज़ 30 मिनट खेलें, आपको बेहतर और गहरी नींद आएगी।\"",
     splashSyncing = "सिंक हो रहा है… कृपया प्रतीक्षा करें।",
-    welcomeTitle = "Arrow Flow में आपका स्वागत है!",
+    welcomeTitle = "Arrow Out में आपका स्वागत है!",
     consentBody = "जारी रखने के लिए कृपया हमारी सेवा की शर्तें और गोपनीयता नीति स्वीकार करें।",
     termsOfService = "सेवा की शर्तें",
     privacyPolicy = "गोपनीयता नीति",
@@ -239,7 +269,22 @@ val HindiStrings = AppStrings(
     buyHintsCoins = { count, cost -> "+$count संकेत ($cost सिक्के)" },
     dailyChallengeComplete = "दैनिक पहेली हल हुई!",
     leagueLeaderboard = "साप्ताहिक रैंकिंग",
-    youLabel = "आप"
+    youLabel = "आप",
+    levelMap = "स्तर मानचित्र",
+    achievements = "उपलब्धियाँ",
+    totalStarsLabel = "कुल सितारे",
+    comboLabel = { "×$it कॉम्बो" },
+    bestComboLabel = "सर्वश्रेष्ठ कॉम्बो",
+    shareResult = "शेयर",
+    tapLevelToPlay = "3 सितारों के लिए किसी भी खुले स्तर पर टैप करें",
+    unlockedCountLabel = { done, total -> "$done / $total अनलॉक" },
+    achievementUnlockedToast = { name, coins -> "उपलब्धि अनलॉक: $name (+$coins सिक्के)" },
+    levelsClearedLabel = "पूर्ण स्तर",
+    endlessMode = "असीमित मोड",
+    endlessStageLabel = { "असीमित #$it · ∞" },
+    unlimitedLevelsBadge = "∞ असीमित स्तर",
+    bestEndlessLabel = { "सर्वश्रेष्ठ: #$it" },
+    endlessStageClearedToast = { stage, coins -> "बोर्ड #$stage पूर्ण! +$coins सिक्के" }
 )
 
 fun stringsForLanguage(code: String): AppStrings =

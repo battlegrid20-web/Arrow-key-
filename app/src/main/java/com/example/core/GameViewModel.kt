@@ -15,12 +15,14 @@ import com.example.board.LevelSolver
 import com.example.board.ScoringConfig
 import com.example.localization.stringsForLanguage
 import com.example.ui.board.ExitingPathAnim
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 enum class AppScreen {
@@ -31,7 +33,9 @@ enum class AppScreen {
     RESULT,
     STREAK,
     DAILY_CHALLENGE,
-    BRONZE_LEAGUE
+    BRONZE_LEAGUE,
+    LEVEL_MAP,
+    ACHIEVEMENTS
 }
 
 enum class ActiveModal {
@@ -62,7 +66,11 @@ data class GameplayUiState(
     val isDailyChallenge: Boolean = false,
     val dailyDateKey: String = "",
     val resetCameraSignal: Int = 0,
-    val showPinchTooltip: Boolean = false
+    val showPinchTooltip: Boolean = false,
+    val currentCombo: Int = 0,
+    val maxComboInLevel: Int = 0,
+    val isEndlessMode: Boolean = false,
+    val endlessRunSalt: Long = 0L
 )
 
 data class ResultUiState(
@@ -78,7 +86,9 @@ data class ResultUiState(
     val coinsEarned: Int,
     val todaysLevels: Int,
     val isDailyChallenge: Boolean,
-    val doubledCoinsClaimed: Boolean = false
+    val doubledCoinsClaimed: Boolean = false,
+    val maxCombo: Int = 0,
+    val isEndlessMode: Boolean = false
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -113,6 +123,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val exitingPaths = mutableStateMapOf<Int, ExitingPathAnim>()
 
     private var timerJob: Job? = null
+    private var levelLoadJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var saveJob: Job? = null
     private var justWatchedRewarded = false
     private var pendingStreakAfterResult = false
 
@@ -132,8 +145,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startBootFlow() {
+        val targetLevel = _saveData.value.currentLevel
+        prefetchLevel(targetLevel)
         viewModelScope.launch {
-            delay(1750L)
+            delay(1050L)
             val saved = _saveData.value
             if (!saved.consentAccepted) {
                 _screen.value = AppScreen.CONSENT
@@ -142,6 +157,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 soundEngine.startAmbientMusic()
                 checkCloudRestore()
             }
+        }
+    }
+
+    private fun prefetchLevel(levelNumber: Int) {
+        if (levelNumber <= 0) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch(Dispatchers.Default) {
+            runCatching { LevelGenerator.generateLevel(levelNumber) }
+        }
+    }
+
+    private fun prefetchEndlessLevel(stageNumber: Int, runSalt: Long) {
+        if (stageNumber <= 0) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch(Dispatchers.Default) {
+            runCatching { LevelGenerator.generateEndlessLevel(stageNumber, runSalt) }
         }
     }
 
@@ -201,29 +232,72 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun startLevel(levelNumber: Int, isDaily: Boolean = false, dailyDateKey: String = "") {
         soundEngine.playClick()
         exitingPaths.clear()
-        val level = if (isDaily) {
-            val parts = dailyDateKey.split("-")
-            val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
-            val m = parts.getOrNull(1)?.toIntOrNull() ?: 12
-            val d = parts.getOrNull(2)?.toIntOrNull() ?: 7
-            LevelGenerator.generateDailyLevel(y, m, d)
-        } else {
-            LevelGenerator.generateLevel(levelNumber)
-        }
+        levelLoadJob?.cancel()
+        levelLoadJob = viewModelScope.launch {
+            val level = withContext(Dispatchers.Default) {
+                if (isDaily) {
+                    val parts = dailyDateKey.split("-")
+                    val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
+                    val m = parts.getOrNull(1)?.toIntOrNull() ?: 12
+                    val d = parts.getOrNull(2)?.toIntOrNull() ?: 7
+                    LevelGenerator.generateDailyLevel(y, m, d)
+                } else {
+                    LevelGenerator.generateLevel(levelNumber)
+                }
+            }
 
-        val showZoomTip = level.isHard && !_saveData.value.zoomTooltipShown
-        _gameplay.value = GameplayUiState(
-            level = level,
-            remainingPaths = level.paths,
-            dropsRemaining = level.drops,
-            maxDrops = level.drops,
-            isDailyChallenge = isDaily,
-            dailyDateKey = dailyDateKey,
-            showPinchTooltip = showZoomTip
-        )
-        _activeModal.value = ActiveModal.NONE
-        _screen.value = AppScreen.GAMEPLAY
-        startLevelTimer()
+            val showZoomTip = level.isHard && !_saveData.value.zoomTooltipShown
+            _gameplay.value = GameplayUiState(
+                level = level,
+                remainingPaths = level.paths,
+                dropsRemaining = level.drops,
+                maxDrops = level.drops,
+                isDailyChallenge = isDaily,
+                dailyDateKey = dailyDateKey,
+                showPinchTooltip = showZoomTip
+            )
+            _activeModal.value = ActiveModal.NONE
+            _screen.value = AppScreen.GAMEPLAY
+            startLevelTimer()
+
+            if (!isDaily) {
+                prefetchLevel(levelNumber + 1)
+            }
+        }
+    }
+
+    fun startEndlessMode(
+        stageNumber: Int = 1,
+        runSalt: Long = System.currentTimeMillis(),
+        carryDrops: Int? = null
+    ) {
+        if (stageNumber == 1 && carryDrops == null) {
+            soundEngine.playClick()
+        }
+        exitingPaths.clear()
+        levelLoadJob?.cancel()
+        levelLoadJob = viewModelScope.launch {
+            val level = withContext(Dispatchers.Default) {
+                LevelGenerator.generateEndlessLevel(stageNumber, runSalt)
+            }
+            val startDrops = carryDrops?.coerceIn(1, level.drops) ?: level.drops
+            val showZoomTip = level.isHard && !_saveData.value.zoomTooltipShown
+            _gameplay.value = GameplayUiState(
+                level = level,
+                remainingPaths = level.paths,
+                dropsRemaining = startDrops,
+                maxDrops = level.drops,
+                isDailyChallenge = false,
+                dailyDateKey = "",
+                showPinchTooltip = showZoomTip,
+                isEndlessMode = true,
+                endlessRunSalt = runSalt
+            )
+            _activeModal.value = ActiveModal.NONE
+            _screen.value = AppScreen.GAMEPLAY
+            startLevelTimer()
+            prefetchEndlessLevel(stageNumber + 1, runSalt)
+        }
     }
 
     private fun startLevelTimer() {
@@ -256,25 +330,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val occupancy = HashMap<com.example.board.Cell, Int>(state.remainingPaths.size * 6)
         for (p in state.remainingPaths) {
-            if (p.id != path.id) {
-                for (c in p.cells) occupancy[c] = p.id
-            }
+            for (c in p.cells) occupancy[c] = p.id
         }
 
-        val isClear = LevelSolver.isRayClear(path, state.level.width, state.level.height, occupancy) &&
-            !LevelSolver.hasSelfRayCollision(path, state.level.width, state.level.height)
+        val isClear = LevelSolver.isRayClear(path, state.level.width, state.level.height, occupancy)
 
         if (isClear) {
             soundEngine.playSlideOut()
             haptics.pulseLight()
             exitingPaths[path.id] = ExitingPathAnim(path)
             val nextRemaining = state.remainingPaths.filter { it.id != path.id }
+            val nextCombo = state.currentCombo + 1
             val updated = state.copy(
                 remainingPaths = nextRemaining,
                 correctTaps = state.correctTaps + 1,
                 totalTaps = state.totalTaps + 1,
                 hintPathId = if (state.hintPathId == path.id) null else state.hintPathId,
-                showPinchTooltip = false
+                showPinchTooltip = false,
+                currentCombo = nextCombo,
+                maxComboInLevel = maxOf(state.maxComboInLevel, nextCombo)
             )
             _gameplay.value = updated
 
@@ -301,7 +375,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 totalTaps = state.totalTaps + 1,
                 shakingPathId = path.id,
                 shakingNonce = state.shakingNonce + 1,
-                isFailed = newDrops == 0
+                isFailed = newDrops == 0,
+                currentCombo = 0
             )
         }
     }
@@ -310,13 +385,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         timerJob?.cancel()
         val levelNum = finalState.level.levelNumber
         val pathCount = finalState.level.paths.size
-        val score = ScoringConfig.calculateScore(
+        val comboBonus = if (finalState.maxComboInLevel >= 4) finalState.maxComboInLevel * 8 else 0
+        val baseScore = ScoringConfig.calculateScore(
             mistakes = finalState.mistakes,
             hintsUsed = finalState.hintsUsed,
             elapsedSeconds = finalState.elapsedSeconds,
             pathCount = pathCount
         )
-        val stars = ScoringConfig.calculateStars(score)
+        val score = baseScore + comboBonus
+        val stars = ScoringConfig.calculateStars(baseScore)
         val rank = ScoringConfig.timeRankBadge(finalState.elapsedSeconds, pathCount)
         val accuracy = if (finalState.totalTaps > 0) {
             ((finalState.correctTaps * 100f) / finalState.totalTaps).toInt().coerceIn(0, 100)
@@ -324,6 +401,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val coinsEarned = when {
             finalState.isDailyChallenge -> EconomyConfig.COINS_PER_DAILY_CHALLENGE
+            finalState.isEndlessMode -> EconomyConfig.COINS_PER_ENDLESS_STAGE
             finalState.level.isHard -> EconomyConfig.COINS_PER_HARD_LEVEL
             else -> EconomyConfig.COINS_PER_NORMAL_LEVEL
         }
@@ -331,19 +409,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val todayEpoch = currentEpochDay()
         val previous = _saveData.value
         val isFirstToday = previous.lastPlayedEpochDay != todayEpoch
-        pendingStreakAfterResult = isFirstToday
+        pendingStreakAfterResult = !finalState.isEndlessMode && isFirstToday
 
         val newTodayCount = if (previous.todayEpochDay == todayEpoch) {
             previous.todayCompletedCount + 1
         } else 1
 
-        val newScores = previous.bestScores.toMutableMap()
-        newScores[levelNum] = maxOf(newScores[levelNum] ?: 0, score)
+        val newScores = if (finalState.isEndlessMode) previous.bestScores else {
+            previous.bestScores.toMutableMap().also {
+                it[levelNum] = maxOf(it[levelNum] ?: 0, score)
+            }
+        }
 
-        val newStars = previous.bestStars.toMutableMap()
-        newStars[levelNum] = maxOf(newStars[levelNum] ?: 0, stars)
+        val newStars = if (finalState.isEndlessMode) previous.bestStars else {
+            previous.bestStars.toMutableMap().also {
+                it[levelNum] = maxOf(it[levelNum] ?: 0, stars)
+            }
+        }
 
-        val nextCurrentLevel = if (!finalState.isDailyChallenge && levelNum >= previous.currentLevel) {
+        val nextCurrentLevel = if (!finalState.isDailyChallenge && !finalState.isEndlessMode && levelNum >= previous.currentLevel) {
             levelNum + 1
         } else previous.currentLevel
 
@@ -359,10 +443,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 coins = it.coins + coinsEarned,
                 todayCompletedCount = newTodayCount,
                 todayEpochDay = todayEpoch,
-                tutorialCompleted = it.tutorialCompleted || levelNum >= 3,
+                tutorialCompleted = it.tutorialCompleted || (!finalState.isEndlessMode && levelNum >= 3),
                 dailyChallengeCompletedDates = updatedDailyDates,
-                leagueScore = it.leagueScore + score
+                leagueScore = it.leagueScore + score,
+                bestCombo = maxOf(it.bestCombo, finalState.maxComboInLevel),
+                flawlessClears = it.flawlessClears + if (finalState.mistakes == 0) 1 else 0,
+                sRankClears = it.sRankClears + if (rank == "S") 1 else 0,
+                hardLevelsCleared = it.hardLevelsCleared + if (finalState.level.isHard) 1 else 0,
+                bestEndlessStreak = if (finalState.isEndlessMode) maxOf(it.bestEndlessStreak, levelNum) else it.bestEndlessStreak
             )
+        }
+        evaluateAndGrantAchievements(toastUnlocked = !finalState.isEndlessMode)
+
+        if (finalState.isEndlessMode) {
+            soundEngine.playLevelComplete()
+            haptics.pulseSuccess()
+            showToast(currentStrings().endlessStageClearedToast(levelNum, coinsEarned))
+            val nextDrops = (finalState.dropsRemaining + 1).coerceAtLeast(1)
+            val nextStage = levelNum + 1
+            val salt = finalState.endlessRunSalt
+            viewModelScope.launch {
+                delay(460L)
+                val showInterstitial = adsManager.shouldShowInterstitialOnLevelComplete(
+                    levelNumber = levelNum + 3,
+                    adsRemoved = false,
+                    justWatchedRewarded = justWatchedRewarded
+                )
+                justWatchedRewarded = false
+                if (showInterstitial) {
+                    soundEngine.setAdMuted(true)
+                    adsManager.showInterstitial(adsRemoved = false) {
+                        soundEngine.setAdMuted(false)
+                        if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
+                        startEndlessMode(stageNumber = nextStage, runSalt = salt, carryDrops = nextDrops)
+                    }
+                } else {
+                    startEndlessMode(stageNumber = nextStage, runSalt = salt, carryDrops = nextDrops)
+                }
+            }
+            return
         }
 
         _result.value = ResultUiState(
@@ -377,7 +496,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             hintsUsed = finalState.hintsUsed,
             coinsEarned = coinsEarned,
             todaysLevels = newTodayCount,
-            isDailyChallenge = finalState.isDailyChallenge
+            isDailyChallenge = finalState.isDailyChallenge,
+            maxCombo = finalState.maxComboInLevel,
+            isEndlessMode = false
         )
 
         viewModelScope.launch {
@@ -433,6 +554,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 weekCompletedDaysMask = weekMask
             )
         }
+        evaluateAndGrantAchievements(toastUnlocked = true)
         return newStreak
     }
 
@@ -483,6 +605,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryCurrentLevel() {
         val state = _gameplay.value ?: return
+        val restart: () -> Unit = {
+            if (state.isEndlessMode) {
+                startEndlessMode(stageNumber = 1, runSalt = System.currentTimeMillis())
+            } else {
+                startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
+            }
+        }
         val shouldShowAd = adsManager.shouldShowInterstitialOnRetry(
             levelNumber = state.level.levelNumber,
             adsRemoved = false
@@ -492,10 +621,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             adsManager.showInterstitial(adsRemoved = false) {
                 soundEngine.setAdMuted(false)
                 if (_saveData.value.musicEnabled) soundEngine.startAmbientMusic()
-                startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
+                restart()
             }
         } else {
-            startLevel(state.level.levelNumber, state.isDailyChallenge, state.dailyDateKey)
+            restart()
         }
     }
 
@@ -625,6 +754,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         selectedThemeId = themeId
                     )
                 }
+                evaluateAndGrantAchievements(toastUnlocked = true)
             },
             onUnavailable = {
                 soundEngine.setAdMuted(false)
@@ -644,6 +774,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 unlockedThemes = it.unlockedThemes + themeId,
                 selectedThemeId = themeId
             )
+        }
+        evaluateAndGrantAchievements(toastUnlocked = true)
+    }
+
+    private fun evaluateAndGrantAchievements(toastUnlocked: Boolean) {
+        val current = _saveData.value
+        val newlyUnlocked = AchievementCatalog.findNewlyUnlocked(current)
+        if (newlyUnlocked.isEmpty()) return
+        val bonusCoins = newlyUnlocked.sumOf { it.rewardCoins }
+        val newIds = newlyUnlocked.map { it.id }.toSet()
+        updateSave {
+            it.copy(
+                unlockedAchievements = it.unlockedAchievements + newIds,
+                coins = it.coins + bonusCoins
+            )
+        }
+        if (toastUnlocked) {
+            val first = newlyUnlocked.first()
+            val isHindi = current.languageCode == "hi"
+            val title = if (isHindi) first.titleHi else first.titleEn
+            showToast(currentStrings().achievementUnlockedToast(title, bonusCoins))
         }
     }
 
@@ -676,11 +827,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLineThickness(scale: Float) {
-        updateSave { it.copy(lineThicknessScale = scale.coerceIn(0.75f, 1.5f)) }
+        updateSave(debounceMs = 200L) { it.copy(lineThicknessScale = scale.coerceIn(0.75f, 1.5f)) }
     }
 
     fun setFontScale(scale: Float) {
-        updateSave { it.copy(fontSizeScale = scale.coerceIn(0.85f, 1.3f)) }
+        updateSave(debounceMs = 200L) { it.copy(fontSizeScale = scale.coerceIn(0.85f, 1.3f)) }
     }
 
     fun confirmQuitGameplay() {
@@ -692,7 +843,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppPaused() {
         soundEngine.stopAmbientMusic()
-        saveSystem.save(_saveData.value)
+        flushSaveAsync()
     }
 
     fun onAppResumed() {
@@ -747,15 +898,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun currentStrings() = stringsForLanguage(_saveData.value.languageCode)
 
-    private fun updateSave(transform: (SaveData) -> SaveData) {
+    private fun updateSave(debounceMs: Long = 80L, transform: (SaveData) -> SaveData) {
         val updated = transform(_saveData.value)
         _saveData.value = updated
-        saveSystem.save(updated)
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch(Dispatchers.IO) {
+            if (debounceMs > 0L) delay(debounceMs)
+            saveSystem.save(_saveData.value)
+        }
+    }
+
+    private fun flushSaveAsync() {
+        saveJob?.cancel()
+        val snapshot = _saveData.value
+        saveJob = viewModelScope.launch(Dispatchers.IO) {
+            saveSystem.save(snapshot)
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        levelLoadJob?.cancel()
+        prefetchJob?.cancel()
+        saveJob?.cancel()
+        saveSystem.save(_saveData.value)
         soundEngine.release()
         adsManager.release()
     }
