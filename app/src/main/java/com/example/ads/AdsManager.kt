@@ -25,7 +25,7 @@ import java.lang.ref.WeakReference
 
 /**
  * Unity Ads configuration for Arrow Flow.
- * Defaults testMode to BuildConfig.UNITY_ADS_TEST_MODE (true in debug, false in release).
+ * Runs in live mode (testMode = false) across both debug and release builds.
  */
 data class AdsConfig(
     val gameId: String = "800492935",

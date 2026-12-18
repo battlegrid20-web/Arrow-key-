@@ -2,7 +2,7 @@
 
 ## Unity Ads Configuration
 - **SDK Dependency**: `com.unity3d.ads:unity-ads:4.18.0` (`gradle/libs.versions.toml` + `app/build.gradle.kts`).
-- **Game ID**: `800492935` (`AdsConfig.gameId` in `AdsManager.kt`, `testMode = BuildConfig.UNITY_ADS_TEST_MODE` — `true` in debug, `false` in release).
+- **Game ID**: `800492935` (`AdsConfig.gameId` in `AdsManager.kt`, `testMode = BuildConfig.UNITY_ADS_TEST_MODE` — `false` in both debug and release).
 - **Banner Placement ID**: `BP_Banner_Android`
 - **Interstitial Placement ID**: `BP_Interstitial_Android`
 - **Rewarded Placement ID**: `BP_Rewarded_Android`

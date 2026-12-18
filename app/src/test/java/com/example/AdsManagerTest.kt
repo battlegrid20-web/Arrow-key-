@@ -10,14 +10,14 @@ import org.junit.Test
 class AdsManagerTest {
 
     @Test
-    fun `default configuration matches requested unity ads credentials and build test mode`() {
+    fun `default configuration matches requested unity ads credentials with test mode disabled`() {
         val config = AdsConfig()
         assertEquals("800492935", config.gameId)
         assertEquals("BP_Banner_Android", config.bannerPlacementId)
         assertEquals("BP_Interstitial_Android", config.interstitialPlacementId)
         assertEquals("BP_Rewarded_Android", config.rewardedPlacementId)
-        assertEquals(BuildConfig.UNITY_ADS_TEST_MODE, config.testMode)
-        assertTrue("Debug unit tests must default to safe Unity Ads testMode", config.testMode)
+        assertFalse("Unity Ads testMode must be disabled for live ads", BuildConfig.UNITY_ADS_TEST_MODE)
+        assertFalse("AdsConfig must default to live mode (testMode = false)", config.testMode)
     }
 
     @Test
