@@ -169,8 +169,6 @@ fun ResultScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(resultBgBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         // Sunburst & Confetti Canvas (precomputed trig + deferred state reads)
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -492,8 +490,6 @@ fun DailyStreakScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(CreamBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {

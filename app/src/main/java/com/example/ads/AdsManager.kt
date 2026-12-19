@@ -12,6 +12,7 @@ import com.unity3d.ads.IUnityAdsLoadListener
 import com.unity3d.ads.IUnityAdsShowListener
 import com.unity3d.ads.UnityAds
 import com.unity3d.ads.UnityAdsShowOptions
+import com.unity3d.ads.metadata.MetaData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +30,9 @@ import java.lang.ref.WeakReference
  */
 data class AdsConfig(
     val gameId: String = "800492935",
-    val bannerPlacementId: String = "BP_Banner_Android",
+    val projectId: String = "4a8d0aaf-7684-4698-992b-d8f5c71576d9",
+    val bannerPlacementId: String = "AP_Banner_Android",
+    val secondaryBannerPlacementId: String = "AP_Banner_Android",
     val interstitialPlacementId: String = "BP_Interstitial_Android",
     val rewardedPlacementId: String = "BP_Rewarded_Android",
     val testMode: Boolean = BuildConfig.UNITY_ADS_TEST_MODE,
@@ -50,6 +53,7 @@ data class AdsStatus(
     val isInterstitialReady: Boolean = false,
     val isRewardedReady: Boolean = false,
     val testModeEnabled: Boolean = BuildConfig.UNITY_ADS_TEST_MODE,
+    val lastBannerMessage: String = "",
     val logs: List<AdLogEntry> = emptyList()
 )
 
@@ -92,18 +96,62 @@ class AdsManager(
     private var isLoadingRewarded = false
     private var interstitialLoadRetries = 0
     private var rewardedLoadRetries = 0
+    private var initRetries = 0
+    private var initRetryJob: Job? = null
     private var interstitialRetryJob: Job? = null
     private var rewardedRetryJob: Job? = null
     private var lastInterstitialLoadAttemptMs = 0L
     private var lastRewardedLoadAttemptMs = 0L
+    private var lastBannerMessage: String = ""
 
     private var lastInterstitialShownAtMs: Long = 0L
     private var completedLevelsSinceAd: Int = 0
     private var failRetriesCount: Int = 0
+    private val bannerCooldownUntilMs = HashMap<String, Long>()
+    private val bannerNoFillCounts = HashMap<String, Int>()
 
     val logs = mutableListOf<AdLogEntry>()
 
     fun activeBannerPlacementId(): String = config.bannerPlacementId
+
+    fun canLoadBanner(placementId: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val until = bannerCooldownUntilMs[placementId] ?: 0L
+        return nowMs >= until
+    }
+
+    fun recordBannerLoadSuccess(placementId: String) {
+        bannerCooldownUntilMs.remove(placementId)
+        bannerNoFillCounts.remove(placementId)
+    }
+
+    fun recordBannerNoFill(placementId: String, nowMs: Long = System.currentTimeMillis()): Long {
+        val count = (bannerNoFillCounts[placementId] ?: 0) + 1
+        bannerNoFillCounts[placementId] = count
+        val backoffMs = when (count) {
+            1 -> 60_000L
+            2 -> 180_000L
+            else -> 300_000L
+        }
+        bannerCooldownUntilMs[placementId] = nowMs + backoffMs
+        return backoffMs
+    }
+
+    fun clearBannerCooldown(placementId: String) {
+        bannerCooldownUntilMs.remove(placementId)
+        bannerNoFillCounts.remove(placementId)
+    }
+
+    fun bannerPlacementForSlot(isTopBanner: Boolean): String =
+        if (isTopBanner && config.secondaryBannerPlacementId.isNotBlank()) {
+            config.secondaryBannerPlacementId
+        } else {
+            config.bannerPlacementId
+        }
+
+    fun bannerPlacementCandidates(): List<String> =
+        listOf(config.bannerPlacementId, config.secondaryBannerPlacementId)
+            .filter { it.isNotBlank() }
+            .distinct()
 
     fun activeInterstitialPlacementId(): String = config.interstitialPlacementId
 
@@ -131,6 +179,7 @@ class AdsManager(
             isInterstitialReady = isInterstitialReady,
             isRewardedReady = isRewardedReady,
             testModeEnabled = testModeEnabled,
+            lastBannerMessage = lastBannerMessage,
             logs = logs.toList()
         )
     }
@@ -194,6 +243,15 @@ class AdsManager(
 
             log("init_start", "Initializing Unity Ads (gameId=${config.gameId}, testMode=$testModeEnabled)")
             runCatching {
+                MetaData(ctx).apply {
+                    set("gdpr.consent", true)
+                    set("privacy.consent", true)
+                    commit()
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "UnityAds MetaData commit skipped: ${err.message}")
+            }
+            runCatching {
                 UnityAds.initialize(
                     ctx,
                     config.gameId,
@@ -203,6 +261,8 @@ class AdsManager(
                             runOnMain {
                                 isInitializing = false
                                 initialized = true
+                                initRetries = 0
+                                initRetryJob?.cancel()
                                 log("init", "Unity Ads ready (gameId=${config.gameId}, testMode=$testModeEnabled)")
                                 loadInterstitial(forceImmediate = true)
                                 loadRewardedInterstitial(forceImmediate = true)
@@ -217,8 +277,10 @@ class AdsManager(
                                 isInitializing = false
                                 initialized = false
                                 val errMsg = message ?: error?.name ?: "Unknown Unity Ads init error"
+                                lastBannerMessage = "Init failed: $errMsg"
                                 Log.w(TAG, "UnityAds init failed ($error): $errMsg")
                                 log("init_error", "$error: $errMsg")
+                                scheduleInitRetry()
                             }
                         }
                     }
@@ -226,8 +288,23 @@ class AdsManager(
             }.onFailure { err ->
                 isInitializing = false
                 initialized = false
+                lastBannerMessage = "Init error: ${err.message ?: "unknown"}"
                 Log.w(TAG, "UnityAds.initialize threw: ${err.message}", err)
                 log("init_error", err.message ?: "Unknown UnityAds init exception")
+                scheduleInitRetry()
+            }
+        }
+    }
+
+    private fun scheduleInitRetry() {
+        if (released || initialized || initRetries >= 4) return
+        initRetries++
+        val retryDelay = (5_000L * initRetries).coerceAtMost(20_000L)
+        initRetryJob?.cancel()
+        initRetryJob = scope.launch {
+            delay(retryDelay)
+            if (!released && !initialized) {
+                initialize(consentAccepted = true, context = appContext)
             }
         }
     }
@@ -577,13 +654,24 @@ class AdsManager(
     }
 
     fun logBannerEvent(event: String, detail: String) {
+        if (event == "banner_load" || event == "banner_shown") {
+            lastBannerMessage = "Active"
+            if (appContext != null) Log.d(TAG, "UnityAds $event: $detail")
+        } else if (event == "banner_fail" || event == "banner_error") {
+            lastBannerMessage = detail
+            if (appContext != null) Log.w(TAG, "UnityAds $event: $detail")
+        } else {
+            if (appContext != null) Log.d(TAG, "UnityAds $event: $detail")
+        }
         log(event, detail)
     }
 
     fun release() {
         released = true
+        initRetryJob?.cancel()
         interstitialRetryJob?.cancel()
         rewardedRetryJob?.cancel()
+        initRetryJob = null
         interstitialRetryJob = null
         rewardedRetryJob = null
         isLoadingInterstitial = false

@@ -17,13 +17,43 @@ object BoardThemes {
     val all: List<BoardThemePalette> = listOf(
         BoardThemePalette(
             id = "cream_classic",
-            nameEn = "Warm Cream",
-            nameHi = "वॉर्म क्रीम",
+            nameEn = "Default",
+            nameHi = "डिफ़ॉल्ट",
             boardBg = Color(0xFFF4EBDD),
             dotColor = Color(0xFFD0BFA8),
             pathColor = Color(0xFF3D291E),
             accentColor = Color(0xFFC0763A),
             isFreeByDefault = true
+        ),
+        BoardThemePalette(
+            id = "neon_pulse",
+            nameEn = "Neon",
+            nameHi = "निऑन",
+            boardBg = Color(0xFF0E1324),
+            dotColor = Color(0xFF283459),
+            pathColor = Color(0xFF00F0FF),
+            accentColor = Color(0xFFFF3DA5),
+            isFreeByDefault = false
+        ),
+        BoardThemePalette(
+            id = "pastel_cloud",
+            nameEn = "Pastel",
+            nameHi = "पेस्टल",
+            boardBg = Color(0xFFFDF2F6),
+            dotColor = Color(0xFFE7CDD8),
+            pathColor = Color(0xFF5D4B7A),
+            accentColor = Color(0xFFF28AB2),
+            isFreeByDefault = false
+        ),
+        BoardThemePalette(
+            id = "midnight_ink",
+            nameEn = "Ink",
+            nameHi = "इंक",
+            boardBg = Color(0xFF1E1B18),
+            dotColor = Color(0xFF473E35),
+            pathColor = Color(0xFFF2E6D8),
+            accentColor = Color(0xFFE08E45),
+            isFreeByDefault = false
         ),
         BoardThemePalette(
             id = "sage_forest",
@@ -63,16 +93,6 @@ object BoardThemes {
             dotColor = Color(0xFFC6BCD9),
             pathColor = Color(0xFF34274E),
             accentColor = Color(0xFF7B4CE2),
-            isFreeByDefault = false
-        ),
-        BoardThemePalette(
-            id = "midnight_ink",
-            nameEn = "Midnight Ink",
-            nameHi = "रात्रि स्याही",
-            boardBg = Color(0xFF1E1B18),
-            dotColor = Color(0xFF473E35),
-            pathColor = Color(0xFFF2E6D8),
-            accentColor = Color(0xFFE08E45),
             isFreeByDefault = false
         )
     )

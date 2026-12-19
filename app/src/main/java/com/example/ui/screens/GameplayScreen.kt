@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.GridOn
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.filled.PanToolAlt
 import androidx.compose.material.icons.filled.Pinch
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,12 +72,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.ads.AdsManager
 import com.example.board.ArrowPath
+import com.example.core.AgeMode
 import com.example.core.GameplayUiState
 import com.example.core.SaveData
 import com.example.localization.LocalAppStrings
 import com.example.ui.board.BoardCanvas
 import com.example.ui.board.ExitingPathAnim
 import com.example.ui.theme.BoardThemes
+import com.example.ui.theme.CaramelDark
 import com.example.ui.theme.CaramelPrimary
 import com.example.ui.theme.ChocolateMuted
 import com.example.ui.theme.ChocolateText
@@ -84,6 +89,7 @@ import com.example.ui.theme.CreamSurface
 import com.example.ui.theme.DividerWarm
 import com.example.ui.theme.DropBlue
 import com.example.ui.theme.DropLostBeige
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.HardPurple
 import com.example.ui.theme.HardPurpleSoft
 
@@ -101,7 +107,10 @@ fun GameplayScreen(
     onToggleGrid: () -> Unit,
     onResetCamera: () -> Unit,
     onHintClick: () -> Unit,
+    onShieldClick: () -> Unit = {},
+    onUndoClick: () -> Unit = {},
     onWatchAdContinue: () -> Unit,
+    onWatchAdRushTime: () -> Unit = {},
     onRetry: () -> Unit,
     onHome: () -> Unit
 ) {
@@ -112,7 +121,6 @@ fun GameplayScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(boardTheme.boardBg)
-            .statusBarsPadding()
     ) {
         // Top Bar
         Row(
@@ -135,6 +143,7 @@ fun GameplayScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val topTitle = when {
+                    state.isSpeedRush -> strings.speedRush
                     state.isEndlessMode -> strings.endlessStageLabel(state.level.levelNumber)
                     state.isDailyChallenge -> strings.dailyChallenge
                     else -> strings.levelLabel(state.level.levelNumber)
@@ -144,7 +153,59 @@ fun GameplayScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = boardTheme.pathColor
                 )
-                if (state.level.isHard) {
+                if (state.isSpeedRush) {
+                    val urgent = state.rushSecondsLeft <= 15
+                    val minutes = state.rushSecondsLeft / 60
+                    val secs = state.rushSecondsLeft % 60
+                    val timerText = "$minutes:${secs.toString().padStart(2, '0')}"
+                    val timerColor = when {
+                        urgent -> CoralError
+                        state.rushSecondsLeft <= 30 -> CaramelPrimary
+                        else -> EmeraldSuccess
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = timerColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, timerColor.copy(alpha = 0.5f)),
+                            modifier = Modifier.testTag("rush_timer_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Timer,
+                                    contentDescription = null,
+                                    tint = timerColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = timerText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = timerColor,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = boardTheme.accentColor.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "×${state.rushBoardsCleared}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = boardTheme.accentColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                } else if (state.level.isHard) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = HardPurpleSoft
@@ -314,6 +375,49 @@ fun GameplayScreen(
                             .scale(dropScale)
                     )
                 }
+                AnimatedVisibility(visible = state.ageMode == AgeMode.KIDS || state.ageMode == AgeMode.MASTER) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (state.ageMode == AgeMode.KIDS) EmeraldSuccess.copy(alpha = 0.16f) else HardPurpleSoft,
+                        border = BorderStroke(1.dp, if (state.ageMode == AgeMode.KIDS) EmeraldSuccess else HardPurple),
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Text(
+                            text = if (state.ageMode == AgeMode.KIDS) strings.modeKids else strings.movesLabel(state.movesUsed, state.moveTarget),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.ageMode == AgeMode.KIDS) EmeraldSuccess else HardPurple,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                AnimatedVisibility(visible = state.shieldArmed) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = EmeraldSuccess.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, EmeraldSuccess),
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = strings.shieldArmedLabel,
+                                tint = EmeraldSuccess,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = strings.shieldArmedLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSuccess,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -394,9 +498,10 @@ fun GameplayScreen(
         }
 
         // Bottom Floating Controls Row (Grid toggle, Reset camera, Hint bulb with red counter badge)
-        val dockBg = if (boardTheme.id == "midnight_ink") Color(0xFF2B2622) else CreamSurface
-        val dockBorder = if (boardTheme.id == "midnight_ink") Color(0xFF473E35) else DividerWarm
-        val dockIconTint = if (boardTheme.id == "midnight_ink") Color(0xFFF2E6D8) else ChocolateText
+        val isDarkBoard = boardTheme.id == "midnight_ink" || boardTheme.id == "neon_pulse"
+        val dockBg = if (isDarkBoard) Color(0xFF2B2622) else CreamSurface
+        val dockBorder = if (isDarkBoard) Color(0xFF473E35) else DividerWarm
+        val dockIconTint = if (isDarkBoard) Color(0xFFF2E6D8) else ChocolateText
 
         Row(
             modifier = Modifier
@@ -444,42 +549,287 @@ fun GameplayScreen(
                 }
             }
 
-            // Hint Bulb with red badge
-            Box(modifier = Modifier.size(58.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = dockBg,
-                    border = BorderStroke(1.dp, dockBorder),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(54.dp).align(Alignment.Center)
-                ) {
-                    IconButton(
-                        onClick = onHintClick,
-                        modifier = Modifier.testTag("gameplay_hint_button")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Undo button with remaining badge
+                Box(modifier = Modifier.size(58.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = dockBg,
+                        border = BorderStroke(1.dp, dockBorder),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(54.dp).align(Alignment.Center)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lightbulb,
-                            contentDescription = strings.watchAdForHint,
-                            tint = boardTheme.accentColor,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        IconButton(
+                            onClick = onUndoClick,
+                            enabled = state.moveHistory.isNotEmpty(),
+                            modifier = Modifier.testTag("gameplay_undo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = strings.undoLabel,
+                                tint = if (state.moveHistory.isNotEmpty()) dockIconTint else dockIconTint.copy(alpha = 0.35f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (saveData.undosRemaining > 0) CaramelPrimary else ChocolateMuted,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${saveData.undosRemaining}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = CoralError,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(22.dp)
+
+                // Safety Shield with emerald badge
+                Box(modifier = Modifier.size(58.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (state.shieldArmed) EmeraldSuccess.copy(alpha = 0.2f) else dockBg,
+                        border = BorderStroke(
+                            width = if (state.shieldArmed) 2.dp else 1.dp,
+                            color = if (state.shieldArmed) EmeraldSuccess else dockBorder
+                        ),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(54.dp).align(Alignment.Center)
+                    ) {
+                        IconButton(
+                            onClick = onShieldClick,
+                            modifier = Modifier.testTag("gameplay_shield_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = strings.shieldLabel,
+                                tint = EmeraldSuccess,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (state.shieldArmed || saveData.shieldsRemaining > 0) EmeraldSuccess else ChocolateMuted,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (state.shieldArmed) "✓" else "${saveData.shieldsRemaining}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Hint Bulb with red badge
+                Box(modifier = Modifier.size(58.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = dockBg,
+                        border = BorderStroke(1.dp, dockBorder),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(54.dp).align(Alignment.Center)
+                    ) {
+                        IconButton(
+                            onClick = onHintClick,
+                            modifier = Modifier.testTag("gameplay_hint_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lightbulb,
+                                contentDescription = strings.watchAdForHint,
+                                tint = boardTheme.accentColor,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = CoralError,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${saveData.hintsRemaining}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Speed Rush Time's Up Summary Dialog
+    if (state.rushExpired) {
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = CreamBackground,
+                border = BorderStroke(1.dp, DividerWarm),
+                shadowElevation = 12.dp,
+                modifier = Modifier.widthIn(max = 360.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "${saveData.hintsRemaining}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFE85D3F).copy(alpha = 0.16f),
+                        modifier = Modifier.size(66.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = Color(0xFFE85D3F),
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+                    if (state.rushNewBest) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EmeraldSuccess
+                        ) {
+                            Text(
+                                text = strings.newBestBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.timesUpTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ChocolateText,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = strings.timesUpSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ChocolateMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = CreamSurface,
+                        border = BorderStroke(1.dp, DividerWarm),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${state.rushBoardsCleared}",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = CaramelDark,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = strings.boardsClearedLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChocolateMuted
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${state.rushScore}",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = ChocolateText,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = strings.score,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChocolateMuted
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "+${state.rushCoinsEarned}",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = EmeraldSuccess,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = strings.coinsLabel(saveData.coins),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChocolateMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    if (!state.rushSecondChanceUsed) {
+                        Button(
+                            onClick = onWatchAdRushTime,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE85D3F)),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("rush_watch_ad_button")
+                        ) {
+                            Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.rushSecondChanceAd, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onRetry,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("rush_play_again_button")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.playAgain)
+                        }
+                        OutlinedButton(
+                            onClick = onHome,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("rush_home_button")
+                        ) {
+                            Text(strings.home)
+                        }
                     }
                 }
             }

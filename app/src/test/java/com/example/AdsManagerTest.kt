@@ -13,9 +13,15 @@ class AdsManagerTest {
     fun `default configuration matches requested unity ads credentials with test mode disabled`() {
         val config = AdsConfig()
         assertEquals("800492935", config.gameId)
-        assertEquals("BP_Banner_Android", config.bannerPlacementId)
+        assertEquals("4a8d0aaf-7684-4698-992b-d8f5c71576d9", config.projectId)
+        assertEquals("AP_Banner_Android", config.bannerPlacementId)
+        assertEquals("AP_Banner_Android", config.secondaryBannerPlacementId)
         assertEquals("BP_Interstitial_Android", config.interstitialPlacementId)
         assertEquals("BP_Rewarded_Android", config.rewardedPlacementId)
+        val ads = AdsManager(config)
+        assertEquals(listOf("AP_Banner_Android"), ads.bannerPlacementCandidates())
+        assertEquals("AP_Banner_Android", ads.bannerPlacementForSlot(isTopBanner = true))
+        assertEquals("AP_Banner_Android", ads.bannerPlacementForSlot(isTopBanner = false))
         assertFalse("Unity Ads testMode must be disabled for live ads", BuildConfig.UNITY_ADS_TEST_MODE)
         assertFalse("AdsConfig must default to live mode (testMode = false)", config.testMode)
     }
@@ -86,5 +92,29 @@ class AdsManagerTest {
         var closed = 0
         ads.showInterstitial(adsRemoved = false) { closed++ }
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun `banner NO_FILL cooldown backs off exponentially and clears on success or reset`() {
+        val ads = AdsManager(AdsConfig(testMode = false))
+        val t0 = 1_000_000L
+        assertTrue(ads.canLoadBanner("Banner_Android", nowMs = t0))
+
+        val b1 = ads.recordBannerNoFill("Banner_Android", nowMs = t0)
+        assertEquals(60_000L, b1)
+        assertFalse(ads.canLoadBanner("Banner_Android", nowMs = t0 + 10_000L))
+        assertTrue(ads.canLoadBanner("Banner_Android", nowMs = t0 + 60_000L))
+
+        val b2 = ads.recordBannerNoFill("Banner_Android", nowMs = t0 + 60_000L)
+        assertEquals(180_000L, b2)
+        assertFalse(ads.canLoadBanner("Banner_Android", nowMs = t0 + 120_000L))
+
+        ads.recordBannerLoadSuccess("Banner_Android")
+        assertTrue(ads.canLoadBanner("Banner_Android", nowMs = t0 + 120_000L))
+
+        ads.recordBannerNoFill("AP_Banner_Android", nowMs = t0)
+        assertFalse(ads.canLoadBanner("AP_Banner_Android", nowMs = t0 + 5_000L))
+        ads.clearBannerCooldown("AP_Banner_Android")
+        assertTrue(ads.canLoadBanner("AP_Banner_Android", nowMs = t0 + 5_000L))
     }
 }

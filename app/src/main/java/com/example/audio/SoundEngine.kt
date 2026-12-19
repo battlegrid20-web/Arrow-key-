@@ -38,6 +38,7 @@ class SoundEngine {
     private val clickPcm by lazy { synthTone(640.0, 0.04, 0.2, decay = 48.0) }
     private val winPcm by lazy { synthArpeggio(listOf(523.25, 659.25, 783.99, 1046.50), 0.11, 0.32) }
     private val sunPcm by lazy { synthArpeggio(listOf(440.0, 554.37, 659.25, 880.0), 0.13, 0.34) }
+    private val wheelTickPcm by lazy { synthTone(980.0, 0.025, 0.16, decay = 65.0) }
     private val ambientNotes by lazy {
         val unique = mapOf(
             261.63 to synthTone(261.63, 0.65, 0.08, decay = 4.2),
@@ -58,6 +59,7 @@ class SoundEngine {
             clickPcm
             winPcm
             sunPcm
+            wheelTickPcm
             ambientNotes
         }
     }
@@ -69,6 +71,7 @@ class SoundEngine {
     fun playClick() = playClip(clickPcm)
     fun playLevelComplete() = playClip(winPcm)
     fun playStreakSun() = playClip(sunPcm)
+    fun playWheelTick() = playClip(wheelTickPcm)
 
     fun setAdMuted(muted: Boolean) {
         mutedForAd = muted

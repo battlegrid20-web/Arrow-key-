@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,10 +28,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -39,12 +43,15 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SentimentVerySatisfied
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.outlined.Hexagon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,6 +102,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ads.AdsManager
 import com.example.ads.findActivity
+import com.example.core.AgeMode
+import com.example.core.DailyMissionCatalog
 import com.example.core.SaveData
 import android.os.Handler
 import android.os.Looper
@@ -111,6 +121,7 @@ import com.example.ui.theme.CreamBackground
 import com.example.ui.theme.CreamSurface
 import com.example.ui.theme.CreamSurfaceVariant
 import com.example.ui.theme.DividerWarm
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldStar
 import com.example.ui.theme.HardPurple
 import com.example.ui.theme.HardPurpleSoft
@@ -149,8 +160,6 @@ fun SplashScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(splashGradient)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(28.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -160,51 +169,22 @@ fun SplashScreen() {
         ) {
             Spacer(Modifier.weight(1f))
 
-            // Animated self-drawing Arrow Flow emblem (zero allocations per frame)
+            // Official Arrow Out app logo
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = CreamSurface,
-                border = BorderStroke(1.dp, DividerWarm),
-                shadowElevation = 8.dp,
-                modifier = Modifier.size(124.dp)
+                shape = RoundedCornerShape(30.dp),
+                color = Color(0xFFB2D4D8),
+                border = BorderStroke(1.5.dp, DividerWarm),
+                shadowElevation = 10.dp,
+                modifier = Modifier.size(138.dp)
             ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(22.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    p1.rewind()
-                    p1.moveTo(w * 0.15f, h * 0.65f)
-                    p1.lineTo(w * 0.15f, h * 0.22f)
-                    p1.lineTo(w * 0.72f, h * 0.22f)
-
-                    p2.rewind()
-                    p2.moveTo(w * 0.85f, h * 0.38f)
-                    p2.lineTo(w * 0.85f, h * 0.80f)
-                    p2.lineTo(w * 0.28f, h * 0.80f)
-
-                    pm1.setPath(p1, false)
-                    seg1.rewind()
-                    pm1.getSegment(0f, pm1.length * drawProgress.value, seg1, true)
-                    drawPath(seg1, color = ChocolateText, style = emblemStroke)
-
-                    pm2.setPath(p2, false)
-                    seg2.rewind()
-                    pm2.getSegment(0f, pm2.length * drawProgress.value, seg2, true)
-                    drawPath(seg2, color = CaramelPrimary, style = emblemStroke)
-
-                    if (drawProgress.value > 0.82f) {
-                        arrow1.rewind()
-                        arrow1.moveTo(w * 0.60f, h * 0.10f)
-                        arrow1.lineTo(w * 0.76f, h * 0.22f)
-                        arrow1.lineTo(w * 0.60f, h * 0.34f)
-                        drawPath(arrow1, color = ChocolateText, style = arrowHeadStroke)
-
-                        arrow2.rewind()
-                        arrow2.moveTo(w * 0.40f, h * 0.68f)
-                        arrow2.lineTo(w * 0.24f, h * 0.80f)
-                        arrow2.lineTo(w * 0.40f, h * 0.92f)
-                        drawPath(arrow2, color = CaramelPrimary, style = arrowHeadStroke)
-                    }
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.img_app_logo),
+                    contentDescription = strings.appName,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(30.dp)),
+                    contentScale = ContentScale.Crop
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -261,8 +241,6 @@ fun ConsentScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(CreamBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -279,17 +257,18 @@ fun ConsentScreen(
             )
 
             Card(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(containerColor = CreamSurface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                border = BorderStroke(1.dp, DividerWarm),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_consent_puzzle),
+                    painter = painterResource(id = R.drawable.img_consent_puzzle_hq_1797683291400),
                     contentDescription = strings.welcomeTitle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
+                        .height(244.dp),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -375,7 +354,11 @@ fun HomeScreen(
     onOpenDailyChallenge: () -> Unit,
     onOpenLevelMap: () -> Unit = {},
     onOpenEndlessMode: () -> Unit = {},
+    onOpenSpeedRush: () -> Unit = {},
+    onOpenSmileySpin: () -> Unit = {},
+    onOpenDailyMissions: () -> Unit = {},
     onOpenAchievements: () -> Unit = {},
+    onSelectAgeMode: (AgeMode) -> Unit = {},
     onClaimDailyGift: () -> Unit,
     onShowLockedToast: (String) -> Unit
 ) {
@@ -398,15 +381,14 @@ fun HomeScreen(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(CaramelSoft.copy(alpha = 0.48f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.27f),
-                        radius = size.width * 0.55f
+                        colors = listOf(CaramelSoft.copy(alpha = 0.56f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.25f),
+                        radius = size.width * 0.62f
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.27f),
-                    radius = size.width * 0.55f
+                    center = Offset(size.width * 0.5f, size.height * 0.25f),
+                    radius = size.width * 0.62f
                 )
-            }
-            .statusBarsPadding(),
+            },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Top bar with Coins, Daily Gift, and Settings hex gear
@@ -469,193 +451,414 @@ fun HomeScreen(
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = CreamSurface,
-                shadowElevation = 3.dp,
-                modifier = Modifier.size(48.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("home_settings_button")
+                Surface(
+                    shape = CircleShape,
+                    color = GoldStar.copy(alpha = 0.22f),
+                    border = BorderStroke(1.5.dp, GoldStar),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    IconButton(
+                        onClick = onOpenSmileySpin,
+                        modifier = Modifier.testTag("home_smiley_spin_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Outlined.Hexagon,
-                            contentDescription = null,
-                            tint = DividerWarm,
-                            modifier = Modifier.size(34.dp)
+                            imageVector = Icons.Filled.SentimentVerySatisfied,
+                            contentDescription = strings.smileySpin,
+                            tint = CaramelDark,
+                            modifier = Modifier.size(24.dp)
                         )
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = strings.settings,
-                            tint = ChocolateText,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = CreamSurface,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("home_settings_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Hexagon,
+                                contentDescription = null,
+                                tint = DividerWarm,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = strings.settings,
+                                tint = ChocolateText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.weight(0.6f))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(4.dp))
 
-        // Wordmark & minimalist arrow emblem
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = CreamSurface,
-                border = BorderStroke(1.5.dp, DividerWarm),
-                shadowElevation = 6.dp,
-                modifier = Modifier.size(80.dp)
+            // Upgraded Brand Header with emblem + title + v2.0 badge (mini streak removed)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFFB2D4D8),
+                    border = BorderStroke(1.5.dp, DividerWarm),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.size(66.dp)
+                ) {
                     Image(
-                        painter = painterResource(id = R.drawable.arrow_out_icon),
+                        painter = painterResource(id = R.drawable.img_app_logo),
                         contentDescription = strings.appName,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(24.dp)),
+                            .clip(RoundedCornerShape(20.dp)),
                         contentScale = ContentScale.Crop
                     )
                 }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = strings.appName,
-                style = MaterialTheme.typography.displayLarge,
-                color = ChocolateText
-            )
-            if (saveData.streakDays > 0) {
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CaramelSoft
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.appName,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ChocolateText,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = CaramelSoft,
+                            border = BorderStroke(1.dp, CaramelPrimary.copy(alpha = 0.25f))
+                        ) {
+                            Text(
+                                text = "v2.0",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CaramelDark,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "${saveData.streakDays} ${strings.dailyStreak}",
+                        text = strings.unlimitedLevelsBadge,
                         style = MaterialTheme.typography.labelLarge,
-                        color = CaramelDark,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        color = ChocolateMuted
                     )
                 }
             }
-        }
 
-        Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
 
-        // Horizontally scrollable carousel of mode cards
-        val leagueUnlocked = saveData.currentLevel >= 11
-        val dailyUnlocked = saveData.currentLevel >= 20
+            // Featured Hero Banner
+            HomeHeroBanner(
+                levelNumber = saveData.currentLevel,
+                totalStars = saveData.bestStars.values.sum(),
+                onClick = onPlayClick,
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+            )
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            item {
-                val totalStars = saveData.bestStars.values.sum()
-                ModeCarouselCard(
-                    title = strings.levelMap,
-                    subtitle = if (totalStars > 0) "★ $totalStars · ${strings.levelLabel(saveData.currentLevel)}" else strings.levelLabel(saveData.currentLevel),
-                    icon = Icons.Filled.Map,
-                    accent = Color(0xFF4D7E5D),
-                    locked = false,
-                    testTag = "card_level_map",
-                    onClick = onOpenLevelMap
-                )
+            Spacer(Modifier.height(20.dp))
+
+            // Horizontally scrollable carousel of mode cards
+            val leagueUnlocked = saveData.currentLevel >= 11
+            val dailyUnlocked = saveData.currentLevel >= 20
+
+            val claimableMissions = remember(saveData, todayEpochDay) {
+                DailyMissionCatalog.countClaimable(saveData, todayEpochDay)
             }
-            item {
-                val endlessSub = if (saveData.bestEndlessStreak > 0) {
-                    "${strings.bestEndlessLabel(saveData.bestEndlessStreak)} · ∞"
-                } else {
-                    strings.unlimitedLevelsBadge
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    ModeCarouselCard(
+                        title = strings.speedRush,
+                        subtitle = if (saveData.bestRushCleared > 0) {
+                            strings.speedRushBestLabel(saveData.bestRushCleared)
+                        } else {
+                            strings.speedRushSubtitle
+                        },
+                        icon = Icons.Filled.Bolt,
+                        accent = Color(0xFFE85D3F),
+                        locked = false,
+                        badgeText = if (saveData.bestRushCleared == 0) "NEW" else null,
+                        testTag = "card_speed_rush",
+                        onClick = onOpenSpeedRush
+                    )
                 }
-                ModeCarouselCard(
-                    title = strings.endlessMode,
-                    subtitle = endlessSub,
-                    icon = Icons.Filled.AllInclusive,
-                    accent = Color(0xFF3A7CA5),
-                    locked = false,
-                    testTag = "card_endless_mode",
-                    onClick = onOpenEndlessMode
-                )
-            }
-            item {
-                ModeCarouselCard(
-                    title = strings.achievements,
-                    subtitle = strings.unlockedCountLabel(saveData.unlockedAchievements.size, 10),
-                    icon = Icons.Filled.MilitaryTech,
-                    accent = GoldStar,
-                    locked = false,
-                    testTag = "card_achievements",
-                    onClick = onOpenAchievements
-                )
-            }
-            item {
-                ModeCarouselCard(
-                    title = strings.bronzeLeague,
-                    subtitle = if (leagueUnlocked) "${saveData.leagueScore} pts" else strings.unlockLevel(11),
-                    icon = Icons.Filled.EmojiEvents,
-                    accent = CaramelPrimary,
-                    locked = !leagueUnlocked,
-                    testTag = "card_bronze_league",
-                    onClick = {
-                        if (leagueUnlocked) onOpenBronzeLeague()
-                        else onShowLockedToast(strings.unlockLevel(11))
+                item {
+                    ModeCarouselCard(
+                        title = strings.smileySpin,
+                        subtitle = if (saveData.totalSpins > 0) strings.totalSpinsLabel(saveData.totalSpins) else strings.freeSpinReady,
+                        icon = Icons.Filled.SentimentVerySatisfied,
+                        accent = GoldStar,
+                        locked = false,
+                        testTag = "card_smiley_spin",
+                        onClick = onOpenSmileySpin
+                    )
+                }
+                item {
+                    ModeCarouselCard(
+                        title = strings.dailyMissions,
+                        subtitle = strings.claimableCountLabel(claimableMissions),
+                        icon = Icons.Filled.TaskAlt,
+                        accent = EmeraldSuccess,
+                        locked = false,
+                        testTag = "card_daily_missions",
+                        badgeText = if (claimableMissions > 0) "$claimableMissions" else null,
+                        onClick = onOpenDailyMissions
+                    )
+                }
+                item {
+                    val totalStars = saveData.bestStars.values.sum()
+                    ModeCarouselCard(
+                        title = strings.levelMap,
+                        subtitle = if (totalStars > 0) "★ $totalStars · ${strings.levelLabel(saveData.currentLevel)}" else strings.levelLabel(saveData.currentLevel),
+                        icon = Icons.Filled.Map,
+                        accent = Color(0xFF4D7E5D),
+                        locked = false,
+                        testTag = "card_level_map",
+                        onClick = onOpenLevelMap
+                    )
+                }
+                item {
+                    val endlessSub = if (saveData.bestEndlessStreak > 0) {
+                        "${strings.bestEndlessLabel(saveData.bestEndlessStreak)} · ∞"
+                    } else {
+                        strings.unlimitedLevelsBadge
                     }
-                )
+                    ModeCarouselCard(
+                        title = strings.endlessMode,
+                        subtitle = endlessSub,
+                        icon = Icons.Filled.AllInclusive,
+                        accent = Color(0xFF3A7CA5),
+                        locked = false,
+                        testTag = "card_endless_mode",
+                        onClick = onOpenEndlessMode
+                    )
+                }
+                item {
+                    ModeCarouselCard(
+                        title = strings.achievements,
+                        subtitle = strings.unlockedCountLabel(saveData.unlockedAchievements.size, 10),
+                        icon = Icons.Filled.MilitaryTech,
+                        accent = GoldStar,
+                        locked = false,
+                        testTag = "card_achievements",
+                        onClick = onOpenAchievements
+                    )
+                }
+                item {
+                    ModeCarouselCard(
+                        title = strings.bronzeLeague,
+                        subtitle = if (leagueUnlocked) "${saveData.leagueScore} pts" else strings.unlockLevel(11),
+                        icon = Icons.Filled.EmojiEvents,
+                        accent = CaramelPrimary,
+                        locked = !leagueUnlocked,
+                        testTag = "card_bronze_league",
+                        onClick = {
+                            if (leagueUnlocked) onOpenBronzeLeague()
+                            else onShowLockedToast(strings.unlockLevel(11))
+                        }
+                    )
+                }
+                item {
+                    ModeCarouselCard(
+                        title = strings.dailyChallenge,
+                        subtitle = if (dailyUnlocked) todayLabel else "${todayLabel} · ${strings.unlockLevel(20)}",
+                        icon = Icons.Filled.CalendarMonth,
+                        accent = HardPurple,
+                        locked = !dailyUnlocked,
+                        testTag = "card_daily_challenge",
+                        onClick = {
+                            if (dailyUnlocked) onOpenDailyChallenge()
+                            else onShowLockedToast(strings.unlockLevel(20))
+                        }
+                    )
+                }
             }
-            item {
-                ModeCarouselCard(
-                    title = strings.dailyChallenge,
-                    subtitle = if (dailyUnlocked) todayLabel else "${todayLabel} · ${strings.unlockLevel(20)}",
-                    icon = Icons.Filled.CalendarMonth,
-                    accent = HardPurple,
-                    locked = !dailyUnlocked,
-                    testTag = "card_daily_challenge",
-                    onClick = {
-                        if (dailyUnlocked) onOpenDailyChallenge()
-                        else onShowLockedToast(strings.unlockLevel(20))
-                    }
-                )
-            }
+
+            Spacer(Modifier.height(14.dp))
         }
 
-        Spacer(Modifier.weight(1f))
-
-        // Large Play button with current level
+        // Large gradient Play button cleanly anchored at bottom
+        val playGradient = remember {
+            Brush.horizontalGradient(
+                colors = listOf(Color(0xFFDB7F3B), CaramelPrimary, CaramelDark)
+            )
+        }
         Column(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Button(
+            Surface(
                 onClick = onPlayClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CaramelPrimary,
-                    contentColor = Color.White
-                ),
                 shape = RoundedCornerShape(24.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                color = Color.Transparent,
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(62.dp)
                     .testTag("home_play_button")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${strings.play} — ${strings.levelLabel(saveData.currentLevel)}",
-                    style = MaterialTheme.typography.titleLarge
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(playGradient)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${strings.play} — ${strings.levelLabel(saveData.currentLevel)}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun HomeHeroBanner(
+    levelNumber: Int,
+    totalStars: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val scrimBrush = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFFAF3E8).copy(alpha = 0.94f),
+                Color(0xFFFAF3E8).copy(alpha = 0.72f),
+                Color(0xFFFAF3E8).copy(alpha = 0.14f),
+                Color.Transparent
+            )
+        )
+    }
+
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = CreamSurface),
+        border = BorderStroke(1.2.dp, DividerWarm),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        modifier = modifier
+            .height(196.dp)
+            .clickable(onClick = onClick)
+            .testTag("home_hero_banner")
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_home_hero_banner_hq_1797683289798),
+                contentDescription = strings.appName,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimBrush)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CaramelSoft
+                    ) {
+                        Text(
+                            text = strings.unlimitedLevelsBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CaramelDark,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    if (totalStars > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = CreamBackground.copy(alpha = 0.92f)
+                        ) {
+                            Text(
+                                text = "★ $totalStars",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChocolateText,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth(0.62f)) {
+                    Text(
+                        text = strings.levelLabel(levelNumber),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ChocolateText,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = strings.heroBannerSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ChocolateMuted,
+                        maxLines = 2
+                    )
+                }
+            }
         }
     }
 }
@@ -668,6 +871,7 @@ private fun ModeCarouselCard(
     accent: Color,
     locked: Boolean,
     testTag: String,
+    badgeText: String? = null,
     onClick: () -> Unit
 ) {
     Card(
@@ -716,6 +920,19 @@ private fun ModeCarouselCard(
                         tint = ChocolateMuted,
                         modifier = Modifier.size(18.dp)
                     )
+                } else if (badgeText != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
             Column {
@@ -740,32 +957,61 @@ private fun ModeCarouselCard(
 @Composable
 fun BannerAdSlot(
     adsRemoved: Boolean,
-    adsManager: AdsManager? = null
+    adsManager: AdsManager? = null,
+    isTopBanner: Boolean = false
 ) {
     if (adsRemoved) {
-        Spacer(Modifier.height(8.dp))
         return
     }
-    val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val adsStatus = adsManager?.status?.collectAsStateWithLifecycle()?.value
-    val isReadyToLoad = adsStatus?.initialized == true
-    val bannerPlacementId = adsManager?.activeBannerPlacementId() ?: "BP_Banner_Android"
-    var bannerLoaded by remember(bannerPlacementId, isReadyToLoad) { mutableStateOf(false) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val isTablet = maxWidth >= 728.dp
+        val bannerWidthDp = if (isTablet) 728 else 320
+        val bannerHeightDp = if (isTablet) 90 else 50
+        val slotHeightDp = if (isTablet) 96.dp else 56.dp
+        val context = LocalContext.current
+        val activity = remember(context) { context.findActivity() }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val adsStatus = adsManager?.status?.collectAsStateWithLifecycle()?.value
+        val isReadyToLoad = adsStatus?.initialized == true
+        val primaryPlacementId = remember(adsManager, isTopBanner) {
+            adsManager?.bannerPlacementForSlot(isTopBanner) ?: "AP_Banner_Android"
+        }
+        val alternatePlacementId = remember(adsManager, isTopBanner) {
+            adsManager?.bannerPlacementCandidates()?.firstOrNull { it != primaryPlacementId }
+        }
+        var bannerPlacementId by remember(primaryPlacementId, isReadyToLoad) { mutableStateOf(primaryPlacementId) }
+        var triedAlternate by remember(primaryPlacementId, isReadyToLoad) { mutableStateOf(false) }
+        var bannerLoaded by remember(bannerPlacementId, isReadyToLoad) { mutableStateOf(false) }
+        var lastFailedAtMs by remember(bannerPlacementId, isReadyToLoad) { mutableStateOf(0L) }
+        var retryCount by remember(bannerPlacementId, isReadyToLoad) { mutableIntStateOf(0) }
+        val mainHandler = remember(activity, isReadyToLoad, bannerPlacementId) { Handler(Looper.getMainLooper()) }
 
-    val destroyedFlag = remember(activity, isReadyToLoad, bannerPlacementId) { AtomicBoolean(false) }
+        val destroyedFlag = remember(activity, isReadyToLoad, bannerPlacementId) { AtomicBoolean(false) }
+        val initialLoadStarted = remember(activity, isReadyToLoad, bannerPlacementId) { AtomicBoolean(false) }
 
-    val bannerView = remember(activity, isReadyToLoad, bannerPlacementId) {
-        if (activity != null && !activity.isFinishing && !activity.isDestroyed && adsManager != null && isReadyToLoad) {
-            runCatching {
-                BannerView(activity, bannerPlacementId, UnityBannerSize(320, 50)).apply {
+        val bannerView = remember(activity, isReadyToLoad, bannerPlacementId, bannerWidthDp, bannerHeightDp) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed && adsManager != null && isReadyToLoad) {
+                runCatching {
+                    BannerView(activity, bannerPlacementId, UnityBannerSize(bannerWidthDp, bannerHeightDp)).apply {
+                    visibility = android.view.View.VISIBLE
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     listener = object : BannerView.Listener() {
                         override fun onBannerLoaded(bannerAdView: BannerView?) {
                             mainHandler.post {
                                 if (!destroyedFlag.get()) {
                                     bannerLoaded = true
+                                    lastFailedAtMs = 0L
+                                    retryCount = 0
+                                    bannerAdView?.visibility = android.view.View.VISIBLE
+                                    bannerAdView?.bringToFront()
+                                    bannerAdView?.requestLayout()
+                                    bannerAdView?.invalidate()
+                                    (bannerAdView?.parent as? android.view.View)?.let { parentView ->
+                                        parentView.visibility = android.view.View.VISIBLE
+                                        parentView.requestLayout()
+                                        parentView.invalidate()
+                                    }
+                                    adsManager.recordBannerLoadSuccess(bannerPlacementId)
                                     adsManager.logBannerEvent("banner_load", bannerPlacementId)
                                 }
                             }
@@ -774,6 +1020,11 @@ fun BannerAdSlot(
                         override fun onBannerShown(bannerAdView: BannerView?) {
                             mainHandler.post {
                                 if (!destroyedFlag.get()) {
+                                    bannerLoaded = true
+                                    bannerAdView?.visibility = android.view.View.VISIBLE
+                                    bannerAdView?.bringToFront()
+                                    bannerAdView?.requestLayout()
+                                    bannerAdView?.invalidate()
                                     adsManager.logBannerEvent("banner_shown", bannerPlacementId)
                                 }
                             }
@@ -791,10 +1042,39 @@ fun BannerAdSlot(
                             mainHandler.post {
                                 if (!destroyedFlag.get()) {
                                     bannerLoaded = false
+                                    lastFailedAtMs = System.currentTimeMillis()
+                                    val code = errorInfo?.errorCode?.name ?: "NO_FILL"
+                                    val isNoFill = code.contains("NO_FILL", ignoreCase = true) ||
+                                        errorInfo?.errorMessage.orEmpty().contains("No ad fill", ignoreCase = true)
+                                    val isPlacementNotFound = code.contains("PLACEMENT_NOT_FOUND", ignoreCase = true) ||
+                                        errorInfo?.errorMessage.orEmpty().contains("Placement not found", ignoreCase = true)
                                     adsManager.logBannerEvent(
                                         "banner_fail",
-                                        "$bannerPlacementId (${errorInfo?.errorCode}): ${errorInfo?.errorMessage.orEmpty()}"
+                                        "$bannerPlacementId ($code): ${errorInfo?.errorMessage.orEmpty()}"
                                     )
+                                    if (isNoFill || isPlacementNotFound) {
+                                        adsManager.recordBannerNoFill(bannerPlacementId)
+                                        if (isPlacementNotFound && !triedAlternate && alternatePlacementId != null) {
+                                            triedAlternate = true
+                                            bannerPlacementId = alternatePlacementId
+                                        }
+                                    } else if (!triedAlternate && alternatePlacementId != null) {
+                                        triedAlternate = true
+                                        mainHandler.postDelayed({
+                                            if (!destroyedFlag.get() && !bannerLoaded) {
+                                                bannerPlacementId = alternatePlacementId
+                                            }
+                                        }, 2_000L)
+                                    } else if (retryCount < 2) {
+                                        retryCount += 1
+                                        val delayMs = if (retryCount == 1) 45_000L else 120_000L
+                                        mainHandler.postDelayed({
+                                            if (!destroyedFlag.get() && !bannerLoaded) {
+                                                adsManager.logBannerEvent("banner_load_start", "$bannerPlacementId (retry $retryCount)")
+                                                runCatching { load() }
+                                            }
+                                        }, delayMs)
+                                    }
                                 }
                             }
                         }
@@ -807,18 +1087,20 @@ fun BannerAdSlot(
                             }
                         }
                     }
-                    load()
                 }
             }.onFailure {
+                lastFailedAtMs = System.currentTimeMillis()
                 adsManager.logBannerEvent("banner_error", "${it.message}")
             }.getOrNull()
         } else null
     }
 
     fun destroyBannerOnce() {
+        mainHandler.removeCallbacksAndMessages(null)
         if (bannerView != null && destroyedFlag.compareAndSet(false, true)) {
             runCatching {
                 bannerView.listener = null
+                (bannerView.parent as? android.view.ViewGroup)?.removeView(bannerView)
                 bannerView.destroy()
             }
         }
@@ -826,8 +1108,20 @@ fun BannerAdSlot(
 
     DisposableEffect(lifecycleOwner, bannerView) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_DESTROY) {
-                destroyBannerOnce()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val cooldownElapsed = adsManager?.canLoadBanner(bannerPlacementId) ?: true
+                    if (bannerView != null && !bannerLoaded && !destroyedFlag.get() && initialLoadStarted.get() && cooldownElapsed) {
+                        mainHandler.postDelayed({
+                            if (!destroyedFlag.get() && !bannerLoaded && (adsManager?.canLoadBanner(bannerPlacementId) != false)) {
+                                adsManager?.logBannerEvent("banner_load_start", "$bannerPlacementId (resume)")
+                                runCatching { bannerView.load() }
+                            }
+                        }, if (isTopBanner) 1_100L else 250L)
+                    }
+                }
+                Lifecycle.Event.ON_DESTROY -> destroyBannerOnce()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -837,32 +1131,122 @@ fun BannerAdSlot(
         }
     }
 
-    Surface(
-        color = CreamSurfaceVariant.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, DividerWarm),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .testTag("banner_ad_slot")
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (!bannerLoaded) {
-                Text(
-                    text = LocalAppStrings.current.appName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ChocolateMuted.copy(alpha = 0.55f),
-                    fontSize = 11.sp
-                )
-            }
-            if (bannerView != null) {
-                key(bannerView) {
-                    AndroidView(
-                        factory = { bannerView },
-                        onRelease = { destroyBannerOnce() },
-                        modifier = Modifier.width(320.dp).height(50.dp)
-                    )
-                }
+    val tapRetryModifier = if (!bannerLoaded && adsManager != null) {
+        Modifier.clickable {
+            retryCount = 0
+            lastFailedAtMs = 0L
+            triedAlternate = false
+            adsManager.clearBannerCooldown(bannerPlacementId)
+            if (bannerPlacementId != primaryPlacementId) {
+                adsManager.clearBannerCooldown(primaryPlacementId)
+                bannerPlacementId = primaryPlacementId
+            } else if (bannerView != null && !destroyedFlag.get()) {
+                adsManager.logBannerEvent("banner_load_start", "$bannerPlacementId (tap)")
+                runCatching { bannerView.load() }
+            } else {
+                adsManager.initialize(consentAccepted = true, context = context)
             }
         }
+    } else {
+        Modifier
+    }
+
+    Surface(
+        color = CreamSurfaceVariant.copy(alpha = 0.88f),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(slotHeightDp)
+            .then(tapRetryModifier)
+            .testTag(if (isTopBanner) "top_banner_ad_slot" else "banner_ad_slot")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!isTopBanner) {
+                HorizontalDivider(color = DividerWarm, thickness = 1.dp)
+            }
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!bannerLoaded) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = CaramelSoft,
+                            border = BorderStroke(1.dp, CaramelPrimary.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "AD",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CaramelDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = LocalAppStrings.current.appName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChocolateMuted.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (bannerView != null) {
+                    key(bannerView) {
+                        AndroidView(
+                            factory = { ctx ->
+                                val density = ctx.resources.displayMetrics.density
+                                val widthPx = (bannerWidthDp * density + 0.5f).toInt()
+                                val heightPx = (bannerHeightDp * density + 0.5f).toInt()
+                                android.widget.FrameLayout(ctx).apply {
+                                    layoutParams = android.view.ViewGroup.LayoutParams(
+                                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                        heightPx
+                                    )
+                                    clipChildren = false
+                                    clipToPadding = false
+                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                    (bannerView.parent as? android.view.ViewGroup)?.removeView(bannerView)
+                                    bannerView.visibility = android.view.View.VISIBLE
+                                    addView(
+                                        bannerView,
+                                        android.widget.FrameLayout.LayoutParams(
+                                            widthPx,
+                                            heightPx,
+                                            android.view.Gravity.CENTER
+                                        )
+                                    )
+                                    mainHandler.postDelayed({
+                                        if (!destroyedFlag.get() &&
+                                            initialLoadStarted.compareAndSet(false, true) &&
+                                            (adsManager?.canLoadBanner(bannerPlacementId) != false)
+                                        ) {
+                                            adsManager?.logBannerEvent("banner_load_start", bannerPlacementId)
+                                            runCatching { bannerView.load() }
+                                        }
+                                    }, if (isTopBanner) 1_100L else 200L)
+                                }
+                            },
+                            update = { container ->
+                                container.visibility = android.view.View.VISIBLE
+                                container.requestLayout()
+                                bannerView.requestLayout()
+                            },
+                            onRelease = { destroyBannerOnce() },
+                            modifier = Modifier.fillMaxWidth().height(bannerHeightDp.dp)
+                        )
+                    }
+                }
+            }
+            if (isTopBanner) {
+                HorizontalDivider(color = DividerWarm, thickness = 1.dp)
+            }
+        }
+    }
     }
 }

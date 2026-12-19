@@ -60,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.BuildConfig
+import com.example.core.AgeMode
 import com.example.core.EconomyConfig
 import com.example.core.SaveData
 import com.example.localization.LocalAppStrings
@@ -94,8 +96,6 @@ fun DailyChallengeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(CreamBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -201,8 +201,6 @@ fun BronzeLeagueScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(CreamBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -370,6 +368,8 @@ fun SettingsDialog(
     onToggleVibration: (Boolean) -> Unit,
     onToggleColorBlind: (Boolean) -> Unit,
     onSelectLanguage: (String) -> Unit,
+    onSelectAgeMode: (AgeMode) -> Unit = {},
+    unityTestModeEnabled: Boolean = BuildConfig.UNITY_ADS_TEST_MODE,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onRateUs: () -> Unit,
@@ -435,7 +435,9 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = ChocolateMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
                 )
 
                 Button(
@@ -493,6 +495,85 @@ fun HintOfferDialog(
                     }
                 }
                 TextButton(onClick = onDismiss) { Text(strings.close) }
+            }
+        }
+    )
+}
+
+@Composable
+fun ShieldOfferDialog(
+    saveData: SaveData,
+    onWatchAdShield: () -> Unit,
+    onBuyWithCoins: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.shieldLabel, color = ChocolateText) },
+        text = { Text("${strings.shieldSavedToast}\n${strings.coinsLabel(saveData.coins)}", color = ChocolateMuted) },
+        confirmButton = {
+            Button(
+                onClick = onWatchAdShield,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+            ) {
+                Text(strings.watchAdForShield)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (saveData.coins >= EconomyConfig.SHIELD_PACK_COST_COINS) {
+                    TextButton(onClick = onBuyWithCoins) {
+                        Text(strings.buyShieldCoins(EconomyConfig.SHIELD_PACK_COST_COINS))
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text(strings.close) }
+            }
+        }
+    )
+}
+
+@Composable
+fun UndoOfferDialog(
+    saveData: SaveData,
+    onWatchAdUndo: () -> Unit,
+    onBuyWithCoins: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.undoLabel, color = ChocolateText) },
+        text = { Text(strings.coinsLabel(saveData.coins), color = ChocolateMuted) },
+        confirmButton = {
+            Button(
+                onClick = onWatchAdUndo,
+                colors = ButtonDefaults.buttonColors(containerColor = CaramelPrimary),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("undo_offer_claim_button")
+            ) {
+                Text(strings.watchAdForUndo)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (saveData.coins >= EconomyConfig.UNDO_PACK_COST_COINS) {
+                    TextButton(
+                        onClick = onBuyWithCoins,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("undo_offer_coins_button")
+                    ) {
+                        Text(strings.buyUndoCoins(EconomyConfig.UNDO_PACK_SIZE, EconomyConfig.UNDO_PACK_COST_COINS))
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(strings.close)
+                }
             }
         }
     )

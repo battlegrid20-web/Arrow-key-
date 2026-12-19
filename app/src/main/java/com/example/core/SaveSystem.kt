@@ -51,6 +51,7 @@ class SaveSystem(private val context: Context) {
         obj.put("version", d.version)
         obj.put("currentLevel", d.currentLevel)
         obj.put("hintsRemaining", d.hintsRemaining)
+        obj.put("undosRemaining", d.undosRemaining)
         obj.put("coins", d.coins)
         obj.put("soundEnabled", d.soundEnabled)
         obj.put("musicEnabled", d.musicEnabled)
@@ -61,6 +62,7 @@ class SaveSystem(private val context: Context) {
         obj.put("fontSizeScale", d.fontSizeScale.toDouble())
         obj.put("selectedThemeId", d.selectedThemeId)
         obj.put("languageCode", d.languageCode)
+        obj.put("ageMode", d.ageMode)
         obj.put("streakDays", d.streakDays)
         obj.put("lastPlayedEpochDay", d.lastPlayedEpochDay)
         obj.put("weekCompletedDaysMask", d.weekCompletedDaysMask)
@@ -78,6 +80,16 @@ class SaveSystem(private val context: Context) {
         obj.put("sRankClears", d.sRankClears)
         obj.put("hardLevelsCleared", d.hardLevelsCleared)
         obj.put("bestEndlessStreak", d.bestEndlessStreak)
+        obj.put("lastFreeSpinEpochDay", d.lastFreeSpinEpochDay)
+        obj.put("totalSpins", d.totalSpins)
+        obj.put("shieldsRemaining", d.shieldsRemaining)
+        obj.put("missionEpochDay", d.missionEpochDay)
+        obj.put("dailyFlawlessCount", d.dailyFlawlessCount)
+        obj.put("dailyBestCombo", d.dailyBestCombo)
+        obj.put("dailyEndlessClears", d.dailyEndlessClears)
+        obj.put("dailySpinCount", d.dailySpinCount)
+        obj.put("bestRushCleared", d.bestRushCleared)
+        obj.put("bestRushScore", d.bestRushScore)
 
         val scoresObj = JSONObject()
         d.bestScores.forEach { (k, v) -> scoresObj.put(k.toString(), v) }
@@ -90,6 +102,7 @@ class SaveSystem(private val context: Context) {
         obj.put("unlockedThemes", JSONArray(d.unlockedThemes.toList()))
         obj.put("dailyChallengeCompletedDates", JSONArray(d.dailyChallengeCompletedDates.toList()))
         obj.put("unlockedAchievements", JSONArray(d.unlockedAchievements.toList()))
+        obj.put("claimedMissionIds", JSONArray(d.claimedMissionIds.toList()))
         return obj
     }
 
@@ -137,12 +150,20 @@ class SaveSystem(private val context: Context) {
             }
         }
 
+        val claimedMissions = HashSet<String>()
+        obj.optJSONArray("claimedMissionIds")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { claimedMissions.add(it) }
+            }
+        }
+
         return SaveData(
             version = obj.optInt("version", SaveData.CURRENT_VERSION),
             currentLevel = obj.optInt("currentLevel", 1).coerceAtLeast(1),
             bestScores = scoresMap,
             bestStars = starsMap,
             hintsRemaining = obj.optInt("hintsRemaining", 3).coerceAtLeast(0),
+            undosRemaining = obj.optInt("undosRemaining", 3).coerceAtLeast(0),
             coins = obj.optInt("coins", 100).coerceAtLeast(0),
             soundEnabled = obj.optBoolean("soundEnabled", true),
             musicEnabled = obj.optBoolean("musicEnabled", true),
@@ -154,6 +175,7 @@ class SaveSystem(private val context: Context) {
             selectedThemeId = obj.optString("selectedThemeId", "cream_classic"),
             unlockedThemes = themes,
             languageCode = obj.optString("languageCode", "en"),
+            ageMode = AgeMode.fromId(obj.optString("ageMode", AgeMode.STANDARD.id)).id,
             streakDays = obj.optInt("streakDays", 0).coerceAtLeast(0),
             lastPlayedEpochDay = obj.optLong("lastPlayedEpochDay", -1L),
             weekCompletedDaysMask = obj.optInt("weekCompletedDaysMask", 0),
@@ -172,7 +194,18 @@ class SaveSystem(private val context: Context) {
             flawlessClears = obj.optInt("flawlessClears", 0).coerceAtLeast(0),
             sRankClears = obj.optInt("sRankClears", 0).coerceAtLeast(0),
             hardLevelsCleared = obj.optInt("hardLevelsCleared", 0).coerceAtLeast(0),
-            bestEndlessStreak = obj.optInt("bestEndlessStreak", 0).coerceAtLeast(0)
+            bestEndlessStreak = obj.optInt("bestEndlessStreak", 0).coerceAtLeast(0),
+            lastFreeSpinEpochDay = obj.optLong("lastFreeSpinEpochDay", -1L),
+            totalSpins = obj.optInt("totalSpins", 0).coerceAtLeast(0),
+            shieldsRemaining = obj.optInt("shieldsRemaining", 1).coerceAtLeast(0),
+            missionEpochDay = obj.optLong("missionEpochDay", -1L),
+            dailyFlawlessCount = obj.optInt("dailyFlawlessCount", 0).coerceAtLeast(0),
+            dailyBestCombo = obj.optInt("dailyBestCombo", 0).coerceAtLeast(0),
+            dailyEndlessClears = obj.optInt("dailyEndlessClears", 0).coerceAtLeast(0),
+            dailySpinCount = obj.optInt("dailySpinCount", 0).coerceAtLeast(0),
+            claimedMissionIds = claimedMissions,
+            bestRushCleared = obj.optInt("bestRushCleared", 0).coerceAtLeast(0),
+            bestRushScore = obj.optInt("bestRushScore", 0).coerceAtLeast(0)
         )
     }
 }

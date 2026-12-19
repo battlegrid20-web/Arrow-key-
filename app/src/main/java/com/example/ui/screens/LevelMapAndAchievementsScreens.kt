@@ -89,8 +89,6 @@ fun LevelMapScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(bgBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -318,8 +316,6 @@ fun AchievementsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(bgBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

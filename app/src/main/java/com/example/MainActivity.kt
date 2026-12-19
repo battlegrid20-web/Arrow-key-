@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -40,11 +43,11 @@ import com.example.core.ResultUiState
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsForLanguage
 import com.example.ui.screens.AchievementsScreen
-import com.example.ui.screens.BannerAdSlot
 import com.example.ui.screens.BronzeLeagueScreen
 import com.example.ui.screens.CloudRestoreDialog
 import com.example.ui.screens.ConsentScreen
 import com.example.ui.screens.DailyChallengeScreen
+import com.example.ui.screens.DailyMissionsScreen
 import com.example.ui.screens.DailyStreakScreen
 import com.example.ui.screens.GameplayScreen
 import com.example.ui.screens.HintOfferDialog
@@ -54,10 +57,12 @@ import com.example.ui.screens.LevelMapScreen
 import com.example.ui.screens.QuitConfirmDialog
 import com.example.ui.screens.ResultScreen
 import com.example.ui.screens.SettingsDialog
+import com.example.ui.screens.ShieldOfferDialog
+import com.example.ui.screens.SmileySpinScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ThemesDialog
+import com.example.ui.screens.UndoOfferDialog
 import com.example.ui.theme.ArrowFlowTheme
-import com.example.ui.theme.BoardThemes
 import com.example.ui.theme.CreamBackground
 
 class MainActivity : ComponentActivity() {
@@ -66,10 +71,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableHighRefreshRate()
         viewModel.attachActivity(this)
         enableEdgeToEdge()
         setContent {
             ArrowFlowApp(viewModel = viewModel)
+        }
+    }
+
+    private fun enableHighRefreshRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        runCatching {
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return@runCatching
+            val currentMode = currentDisplay.mode ?: return@runCatching
+            val bestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return@runCatching
+            if (bestMode.modeId != currentMode.modeId && bestMode.refreshRate > currentMode.refreshRate) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
         }
     }
 
@@ -142,7 +173,8 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
         when (screen) {
             AppScreen.GAMEPLAY -> viewModel.openModal(ActiveModal.QUIT_CONFIRM)
             AppScreen.RESULT, AppScreen.DAILY_CHALLENGE, AppScreen.BRONZE_LEAGUE,
-            AppScreen.LEVEL_MAP, AppScreen.ACHIEVEMENTS -> viewModel.navigateTo(AppScreen.HOME)
+            AppScreen.LEVEL_MAP, AppScreen.ACHIEVEMENTS, AppScreen.SMILEY_SPIN,
+            AppScreen.DAILY_MISSIONS -> viewModel.navigateTo(AppScreen.HOME)
             AppScreen.STREAK -> viewModel.continueFromStreakToResult()
             else -> Unit
         }
@@ -150,23 +182,26 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
 
     CompositionLocalProvider(LocalAppStrings provides strings) {
         ArrowFlowTheme(fontScale = saveData.fontSizeScale) {
-            val showBanner = screen == AppScreen.HOME || screen == AppScreen.GAMEPLAY
-            val bannerContainerBg = if (screen == AppScreen.GAMEPLAY) {
-                BoardThemes.byId(saveData.selectedThemeId).boardBg
-            } else {
-                CreamBackground
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        AnimatedContent(
-                            targetState = screen,
-                            transitionSpec = {
-                                (fadeIn(tween(210)) + scaleIn(initialScale = 0.985f, animationSpec = tween(210))) togetherWith
-                                    fadeOut(tween(150))
-                            },
-                            label = "screenTransition"
-                        ) { current ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CreamBackground)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = {
+                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(180, easing = FastOutSlowInEasing)
+                            )) togetherWith
+                            fadeOut(tween(130, easing = FastOutSlowInEasing))
+                    },
+                    label = "screenTransition",
+                    modifier = Modifier.fillMaxSize()
+                ) { current ->
                     when (current) {
                         AppScreen.SPLASH -> SplashScreen()
 
@@ -186,7 +221,11 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                             onOpenDailyChallenge = { viewModel.navigateTo(AppScreen.DAILY_CHALLENGE) },
                             onOpenLevelMap = { viewModel.navigateTo(AppScreen.LEVEL_MAP) },
                             onOpenEndlessMode = { viewModel.startEndlessMode() },
+                            onOpenSpeedRush = { viewModel.startSpeedRush() },
+                            onOpenSmileySpin = { viewModel.navigateTo(AppScreen.SMILEY_SPIN) },
+                            onOpenDailyMissions = { viewModel.navigateTo(AppScreen.DAILY_MISSIONS) },
                             onOpenAchievements = { viewModel.navigateTo(AppScreen.ACHIEVEMENTS) },
+                            onSelectAgeMode = { viewModel.setAgeMode(it) },
                             onClaimDailyGift = { viewModel.claimDailyFreeBonus() },
                             onShowLockedToast = { viewModel.showToast(it) }
                         )
@@ -207,7 +246,10 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                                     onToggleGrid = { viewModel.toggleGrid() },
                                     onResetCamera = { viewModel.resetCamera() },
                                     onHintClick = { viewModel.onHintPressed() },
+                                    onShieldClick = { viewModel.onShieldPressed() },
+                                    onUndoClick = { viewModel.undoLastMove() },
                                     onWatchAdContinue = { viewModel.watchAdToContinueDrops() },
+                                    onWatchAdRushTime = { viewModel.watchAdForRushTime() },
                                     onRetry = { viewModel.retryCurrentLevel() },
                                     onHome = { viewModel.confirmQuitGameplay() }
                                 )
@@ -257,18 +299,30 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                             saveData = saveData,
                             onBack = { viewModel.navigateTo(AppScreen.HOME) }
                         )
-                    }
-                    }
-                    }
-                    if (showBanner) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(bannerContainerBg)
-                                .navigationBarsPadding()
-                        ) {
-                            BannerAdSlot(adsRemoved = false, adsManager = viewModel.adsManager)
-                        }
+
+                        AppScreen.SMILEY_SPIN -> SmileySpinScreen(
+                            saveData = saveData,
+                            onBack = { viewModel.navigateTo(AppScreen.HOME) },
+                            onPlayTickSound = {
+                                viewModel.soundEngine.playWheelTick()
+                                viewModel.haptics.pulseLight()
+                            },
+                            onGrantReward = { slice ->
+                                viewModel.grantSmileySpinReward(slice)
+                            },
+                            onWatchAdForSpin = { onUnlocked ->
+                                viewModel.watchAdForBonusSpin(onUnlocked)
+                            }
+                        )
+
+                        AppScreen.DAILY_MISSIONS -> DailyMissionsScreen(
+                            saveData = saveData,
+                            todayEpochDay = viewModel.currentEpochDay(),
+                            onBack = { viewModel.navigateTo(AppScreen.HOME) },
+                            onClaimMission = { mission -> viewModel.claimDailyMission(mission) },
+                            onWatchAdForShield = { viewModel.watchAdForShield() },
+                            onBuyShieldWithCoins = { viewModel.buyShieldWithCoins() }
+                        )
                     }
                 }
 
@@ -290,6 +344,8 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         onToggleVibration = { viewModel.toggleVibration(it) },
                         onToggleColorBlind = { viewModel.toggleColorBlind(it) },
                         onSelectLanguage = { viewModel.setLanguage(it) },
+                        onSelectAgeMode = { viewModel.setAgeMode(it) },
+                        unityTestModeEnabled = viewModel.adsManager.testModeEnabled,
                         onOpenTerms = { viewModel.openModal(ActiveModal.TERMS) },
                         onOpenPrivacy = { viewModel.openModal(ActiveModal.PRIVACY) },
                         onRateUs = { openPlayStoreRating() },
@@ -304,6 +360,18 @@ fun ArrowFlowApp(viewModel: GameViewModel) {
                         saveData = saveData,
                         onWatchAdHint = { viewModel.watchAdForHint() },
                         onBuyWithCoins = { viewModel.buyHintPackWithCoins() },
+                        onDismiss = { viewModel.closeModal() }
+                    )
+                    ActiveModal.SHIELD_OFFER -> ShieldOfferDialog(
+                        saveData = saveData,
+                        onWatchAdShield = { viewModel.watchAdForShield() },
+                        onBuyWithCoins = { viewModel.buyShieldWithCoins() },
+                        onDismiss = { viewModel.closeModal() }
+                    )
+                    ActiveModal.UNDO_OFFER -> UndoOfferDialog(
+                        saveData = saveData,
+                        onWatchAdUndo = { viewModel.watchAdForUndo() },
+                        onBuyWithCoins = { viewModel.buyUndoPackWithCoins() },
                         onDismiss = { viewModel.closeModal() }
                     )
                     ActiveModal.CLOUD_RESTORE -> CloudRestoreDialog(
